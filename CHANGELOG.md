@@ -4,6 +4,7 @@
 
 **Commits:**
 
+- upgrade central-publishing to 0.12.0 from 0.11.0 ([19ace04](https://github.com/networknt/light-lambda-native/commit/19ace04622937a4ebcd70c60a36ba64c8b83bc3e)) (by Steve Hu)
 - upgrade to version 2.4.2 before release in patch branch ([817be9f](https://github.com/networknt/light-lambda-native/commit/817be9f6ce0d9f943247861d7ba0896a16dca385)) (by Steve Hu)
 - upgrade jackson to 2.22.4 from 2.22.3 ([cd6df2d](https://github.com/networknt/light-lambda-native/commit/cd6df2dc7e91ff3b733751d87d8594683569041a)) (by Steve Hu)
 
