@@ -1,5 +1,12 @@
 # Change Log
 
+## [2.4.2](https://github.com/networknt/light-lambda-native/tree/2.4.2) (2026-12-11)
+
+**Commits:**
+
+- upgrade to version 2.4.2 before release in patch branch ([817be9f](https://github.com/networknt/light-lambda-native/commit/817be9f6ce0d9f943247861d7ba0896a16dca385)) (by Steve Hu)
+- upgrade jackson to 2.22.4 from 2.22.3 ([cd6df2d](https://github.com/networknt/light-lambda-native/commit/cd6df2dc7e91ff3b733751d87d8594683569041a)) (by Steve Hu)
+
 ## [2.4.1](https://github.com/networknt/light-lambda-native/tree/2.4.1) (2026-10-11)
 
 **Commits:**
