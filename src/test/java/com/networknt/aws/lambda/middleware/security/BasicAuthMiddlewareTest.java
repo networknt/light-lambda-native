@@ -20,6 +20,7 @@ import org.apache.commons.codec.binary.Base64;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.util.SetSystemProperty;
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -153,11 +154,15 @@ public class BasicAuthMiddlewareTest {
     public void testAuthorizationLogsDoNotEchoHeadersAndSanitizeDeniedPath() {
         Logger basicLogger = (Logger) LoggerFactory.getLogger(BasicAuthMiddleware.class);
         Logger unifiedLogger = (Logger) LoggerFactory.getLogger(UnifiedSecurityMiddleware.class);
+        Level previousBasicLevel = basicLogger.getLevel();
+        Level previousUnifiedLevel = unifiedLogger.getLevel();
         var appender = new ListAppender<ILoggingEvent>();
         appender.start();
         basicLogger.addAppender(appender);
         unifiedLogger.addAppender(appender);
         try {
+            basicLogger.setLevel(Level.TRACE);
+            unifiedLogger.setLevel(Level.TRACE);
             var basic = new BasicAuthMiddleware("basic-auth");
             var unified = new UnifiedSecurityMiddleware("unified-security-review");
             for (String header : new String[] {"abcde", "Secret credential-material"}) {
@@ -174,6 +179,8 @@ public class BasicAuthMiddlewareTest {
             Assertions.assertTrue(appender.list.stream().anyMatch(event -> event.getFormattedMessage()
                     .equals("Request path '/denied  forged-line' is not authorized for user 'user1'")));
         } finally {
+            basicLogger.setLevel(previousBasicLevel);
+            unifiedLogger.setLevel(previousUnifiedLevel);
             basicLogger.detachAppender(appender);
             unifiedLogger.detachAppender(appender);
             appender.stop();
