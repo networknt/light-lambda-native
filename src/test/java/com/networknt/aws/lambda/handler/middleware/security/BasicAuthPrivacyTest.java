@@ -41,12 +41,17 @@ class BasicAuthPrivacyTest {
         ENCODED_CANARIES.clear();
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         Logger middlewareLogger = (Logger) LoggerFactory.getLogger(BasicAuthMiddleware.class);
-        Level previous = middlewareLogger.getLevel();
+        Logger networknt = (Logger) LoggerFactory.getLogger("com.networknt");
+        Level previousRoot = root.getLevel();
+        Level previousNetworknt = networknt.getLevel();
+        Level previousMiddleware = middlewareLogger.getLevel();
         var logs = new ListAppender<ILoggingEvent>();
         logs.start();
         root.addAppender(logs);
-        middlewareLogger.setLevel(Level.TRACE);
         try {
+            root.setLevel(Level.TRACE);
+            networknt.setLevel(Level.TRACE);
+            middlewareLogger.setLevel(Level.TRACE);
             var middleware = new LdapFixture();
             for (boolean encoded : new boolean[]{false, true}) {
                 check(middleware, "local-user:" + SECRET, encoded, "/allowed", 200);
@@ -73,7 +78,9 @@ class BasicAuthPrivacyTest {
                 privateThrowable(event.getThrowableProxy());
             }
         } finally {
-            middlewareLogger.setLevel(previous);
+            middlewareLogger.setLevel(previousMiddleware);
+            networknt.setLevel(previousNetworknt);
+            root.setLevel(previousRoot);
             root.detachAppender(logs);
             logs.stop();
         }
