@@ -1,0 +1,5 @@
+enabled: true
+paths:
+  - path: /users/{id}
+    method: get
+    exec: []

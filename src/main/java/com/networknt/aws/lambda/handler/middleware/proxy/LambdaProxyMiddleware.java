@@ -165,8 +165,12 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             var method = normalizeMethod(endpoint.substring(separatorIndex + 1));
             PathTemplateMatcher<String> matcher = this.methodToMatcherMap.computeIfAbsent(method,
                     k -> new PathTemplateMatcher<>());
-            if (matcher.get(path) == null)
-                matcher.add(path, entry.getValue());
+            // Slashless duplicates historically reached add() and failed startup.
+            if (path.startsWith("/") && matcher.get(path) != null) {
+                LOG.warn("Duplicate lambda-proxy path {} {}: keeping the first registered function.", method, path);
+                continue;
+            }
+            matcher.add(path, entry.getValue());
         }
     }
 
