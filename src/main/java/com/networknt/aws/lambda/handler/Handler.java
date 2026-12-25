@@ -151,8 +151,14 @@ public class Handler {
         PathTemplateMatcher<String> pathTemplateMatcher = methodToMatcherMap.containsKey(method)
                 ? methodToMatcherMap.get(method)
                 : new PathTemplateMatcher<>();
-        if (pathTemplateMatcher.get(pathChain.getPath()) == null)
-            pathTemplateMatcher.add(pathChain.getPath(), Integer.toString(randInt));
+        var path = pathChain.getPath();
+        // Slashless duplicates historically reached add() and failed startup.
+        if (path.startsWith("/") && pathTemplateMatcher.get(path) != null) {
+            LOG.warn("Duplicate handler.yml path {} {}: keeping the first registered chain and ignoring exec {}.",
+                    method, path, pathChain.getExec());
+            return;
+        }
+        pathTemplateMatcher.add(path, Integer.toString(randInt));
 
         methodToMatcherMap.put(method, pathTemplateMatcher);
         handlerListById.put(Integer.toString(randInt), handlers);
