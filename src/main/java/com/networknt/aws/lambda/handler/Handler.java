@@ -274,12 +274,17 @@ public class Handler {
             // Match the current request path to the configured paths.
             var result = pathTemplateMatcher.match(requestPath);
             if (result != null) {
-                // inject the path and query parameters into the request.
-                for (var entry : result.getParameters().entrySet()) {
-                    // the values shouldn't be added to query param. but this is left as it was to keep backward compatability
-                    apiGatewayProxyRequestEvent.getQueryStringParameters().put(entry.getKey(), entry.getValue());
-                    // put values in path param map
-                    apiGatewayProxyRequestEvent.getPathParameters().put(entry.getKey(), entry.getValue());
+                var parameters = result.getParameters();
+                if (!parameters.isEmpty()) {
+                    // API Gateway can omit either map. Keep exposing route variables as query parameters for compatibility.
+                    if (apiGatewayProxyRequestEvent.getQueryStringParameters() == null) {
+                        apiGatewayProxyRequestEvent.setQueryStringParameters(new HashMap<>());
+                    }
+                    if (apiGatewayProxyRequestEvent.getPathParameters() == null) {
+                        apiGatewayProxyRequestEvent.setPathParameters(new HashMap<>());
+                    }
+                    apiGatewayProxyRequestEvent.getQueryStringParameters().putAll(parameters);
+                    apiGatewayProxyRequestEvent.getPathParameters().putAll(parameters);
                 }
                 var id = result.getValue();
                 return handlerListById.get(id);

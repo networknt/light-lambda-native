@@ -69,6 +69,37 @@ class DuplicatePathChainTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+    void mergesRouteVariablesIntoOptionalRequestMaps(boolean hasQuery, boolean hasPath) {
+        config.getPaths().getFirst().setMethod("GET");
+        Handler.initPaths(config);
+        var request = new APIGatewayProxyRequestEvent().withPath("/users/42").withHttpMethod("GET");
+        if (hasQuery) {
+            request.setQueryStringParameters(new HashMap<>(Map.of("page", "2", "id", "old")));
+        }
+        if (hasPath) {
+            request.setPathParameters(new HashMap<>(Map.of("tenant", "acme")));
+        }
+
+        assertSame(Handler.handlerListById.values().iterator().next(), Handler.getChain(request));
+        assertEquals(hasQuery ? Map.of("page", "2", "id", "42") : Map.of("id", "42"),
+                request.getQueryStringParameters());
+        assertEquals(hasPath ? Map.of("tenant", "acme", "id", "42") : Map.of("id", "42"),
+                request.getPathParameters());
+        assertNotSame(request.getQueryStringParameters(), request.getPathParameters());
+    }
+
+    @Test
+    void staticRouteLeavesMissingParameterMapsUnset() {
+        config.getPaths().getFirst().setPath("/users");
+        Handler.initPaths(config);
+        var request = new APIGatewayProxyRequestEvent().withPath("/users").withHttpMethod("GET");
+        assertNotNull(Handler.getChain(request));
+        assertNull(request.getQueryStringParameters());
+        assertNull(request.getPathParameters());
+    }
+
+    @ParameterizedTest
     @CsvSource({
             "/users/{id}, get, /users/{id}, get, false",
             "users/{id}, get, /users/{id}, get, false",
