@@ -15,6 +15,7 @@ import com.networknt.status.Status;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.awscore.AwsResponseMetadata;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
@@ -87,6 +88,11 @@ public class LambdaProxyMiddlewareTest {
         var response = InvokeResponse.builder().statusCode(200).functionError("Unhandled")
                 .payload(SdkBytes.fromUtf8String("{\"errorMessage\":\"private-credential\"}")).build();
         assertSafeFailure(CompletableFuture.completedFuture(response), "Unhandled");
+        var metadata = new AwsResponseMetadata(Map.of("AWS_REQUEST_ID", "fixture-request-id")) {};
+        var builder = response.toBuilder();
+        builder.responseMetadata(metadata);
+        var withId = builder.build();
+        assertSafeFailure(CompletableFuture.completedFuture(withId), "Unhandled", "fixture-request-id");
     }
 
     @Test
@@ -95,6 +101,13 @@ public class LambdaProxyMiddlewareTest {
             var response = InvokeResponse.builder().statusCode(200).payload(SdkBytes.fromUtf8String(body)).build();
             assertSafeFailure(CompletableFuture.completedFuture(response), "Invalid Lambda response");
         }
+    }
+
+    @Test
+    void reportsParseCauseWithoutResponseText() {
+        var response = InvokeResponse.builder().statusCode(200)
+                .payload(SdkBytes.fromUtf8String("{\"body\":\"private-credential\",")).build();
+        assertSafeFailure(CompletableFuture.completedFuture(response), "Invalid Lambda response", "RuntimeException >");
     }
 
     @Test
@@ -145,6 +158,7 @@ public class LambdaProxyMiddlewareTest {
         logger.setLevel(Level.TRACE);
         try {
             var response = invoke(invocation).getFinalizedResponse(false);
+            Assertions.assertEquals(502, response.getStatusCode());
             Assertions.assertTrue(response.getBody().contains(LambdaProxyMiddleware.FAILED_TO_INVOKE_LAMBDA));
             Assertions.assertFalse(response.getBody().contains("private-credential"));
             Assertions.assertFalse(response.getBody().contains("ERR14004"));
@@ -203,6 +217,7 @@ public class LambdaProxyMiddlewareTest {
         var middleware = new LambdaProxyMiddleware(FUNCTIONS);
         Status status = Assertions.assertDoesNotThrow(
                 () -> middleware.execute(exchangeFor("/v1/pets", "DELETE")));
+        Assertions.assertEquals(400, status.getStatusCode());
         Assertions.assertEquals(LambdaProxyMiddleware.FAILED_TO_INVOKE_LAMBDA, status.getCode());
         Assertions.assertTrue(status.getDescription().contains("/v1/pets@delete"),
                 "expected the failure description to identify the unroutable endpoint, but was: "
@@ -214,6 +229,7 @@ public class LambdaProxyMiddlewareTest {
         var middleware = new LambdaProxyMiddleware(FUNCTIONS);
         Status status = Assertions.assertDoesNotThrow(
                 () -> middleware.execute(exchangeFor("/v1/unknown", "GET")));
+        Assertions.assertEquals(400, status.getStatusCode());
         Assertions.assertEquals(LambdaProxyMiddleware.FAILED_TO_INVOKE_LAMBDA, status.getCode());
     }
 

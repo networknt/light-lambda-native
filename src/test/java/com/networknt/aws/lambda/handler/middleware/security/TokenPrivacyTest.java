@@ -5,6 +5,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
 import com.networknt.aws.lambda.LambdaContext;
 import com.networknt.aws.lambda.app.LambdaApp;
 import com.networknt.aws.lambda.app.LambdaStreamApp;
@@ -248,7 +249,10 @@ class TokenPrivacyTest {
 
     @Test
     void metricsTraceOmitsPrimaryAndScopeClaims() {
-        var exchange = exchange("Bearer " + PRIMARY);
+        var chain = new Chain();
+        chain.setFinalized(true);
+        var exchange = exchange("Bearer " + PRIMARY, chain);
+        exchange.addAttachment(LambdaApp.APP_ID, "privacy-test");
         var claims = new JwtClaims();
         claims.setSubject(CLAIM);
         var audit = new HashMap<String, Object>();
@@ -257,7 +261,20 @@ class TokenPrivacyTest {
         audit.put(Constants.CLIENT_ID_STRING, SECRET);
         audit.put(Constants.ENDPOINT_STRING, PATH);
         exchange.addAttachment(AUDIT_ATTACHMENT_KEY, audit);
-        new APMMetricsMiddleware().injectMetrics(exchange, System.nanoTime(), "privacy-test", PATH);
+        var metrics = new APMMetricsMiddleware() {
+            @Override
+            protected void startReporter(String appId) {
+                // Exercise local metric collection without starting a background sender.
+            }
+        };
+        metrics.injectMetrics(exchange, System.nanoTime(), "privacy-test", PATH);
+        metrics.execute(exchange);
+        exchange.getFinalizedRequest(false);
+        exchange.setInitialResponse(new APIGatewayProxyResponseEvent().withStatusCode(200));
+        exchange.executeChain();
+        assertEquals(200, exchange.getFinalizedResponse(false).getStatusCode());
+        assertTrue(events.list.stream().anyMatch(event -> event.getLoggerName().equals(APMMetricsMiddleware.class.getName())
+                && event.getFormattedMessage().equals("Recorded response time metric")));
         assertPrivateLogs();
     }
 

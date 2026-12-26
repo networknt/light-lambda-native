@@ -35,6 +35,23 @@ public class APMMetricsMiddleware extends AbstractMetricsMiddleware {
         LOG.info("ApmMetricsMiddleware is constructed!");
     }
 
+    protected void startReporter(String appId) {
+        try {
+            TimeSeriesDbSender sender =
+                    new APMEPAgentSender(config.getServerProtocol(), config.getServerHost(), config.getServerPort(), config.getServerPath(), appId, config.getProductName());
+            APMAgentReporter reporter = APMAgentReporter
+                    .forRegistry(registry)
+                    .convertRatesTo(TimeUnit.SECONDS)
+                    .convertDurationsTo(TimeUnit.MILLISECONDS)
+                    .filter(MetricFilter.ALL)
+                    .build(sender);
+            reporter.start(config.getReportInMinutes(), TimeUnit.MINUTES);
+            LOG.info("apmmetrics is enabled and reporter is started");
+        } catch (MalformedURLException e) {
+            LOG.error("apmmetrics has failed to initialize APMEPAgentSender", e);
+        }
+    }
+
     @Override
     public Status execute(LightLambdaExchange exchange) {
 
@@ -42,21 +59,7 @@ public class APMMetricsMiddleware extends AbstractMetricsMiddleware {
             String appId = exchange.getAttachment(LambdaApp.APP_ID);
             commonTags.put("api", appId);
 
-            try {
-                TimeSeriesDbSender sender =
-                        new APMEPAgentSender(config.getServerProtocol(), config.getServerHost(), config.getServerPort(), config.getServerPath(), appId, config.getProductName());
-                APMAgentReporter reporter = APMAgentReporter
-                        .forRegistry(registry)
-                        .convertRatesTo(TimeUnit.SECONDS)
-                        .convertDurationsTo(TimeUnit.MILLISECONDS)
-                        .filter(MetricFilter.ALL)
-                        .build(sender);
-                reporter.start(config.getReportInMinutes(), TimeUnit.MINUTES);
-
-                LOG.info("apmmetrics is enabled and reporter is started");
-            } catch (MalformedURLException e) {
-                LOG.error("apmmetrics has failed to initialize APMEPAgentSender", e);
-            }
+            startReporter(appId);
         }
 
         if (exchange.isRequestInProgress()) {
