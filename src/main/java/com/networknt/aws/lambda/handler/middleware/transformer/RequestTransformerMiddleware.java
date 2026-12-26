@@ -73,14 +73,10 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
 
                     // get the rules (maybe multiple) based on the endpoint.
                     Map<String, List> serviceEntryRules = (Map<String, List>) endpointRules.get(serviceEntry);
-                    if (serviceEntryRules == null) {
-                        LOG.debug("serviceEntryRules iS NULL");
-                    } else {
-                        LOG.debug("serviceEntryRules: {}", serviceEntryRules.get(REQUEST_TRANSFORM).size());
-                    }
                     if (serviceEntryRules != null) {
                         List<String> requestTransformRules = serviceEntryRules.get(REQUEST_TRANSFORM);
-                        if (requestTransformRules != null) {
+                        LOG.debug("Request transformation rules: {}", requestTransformRules);
+                        if (requestTransformRules != null && !requestTransformRules.isEmpty()) {
                             boolean finalResult = true;
                             // call the rule engine to transform the request metadata or body. The input contains all the request elements
                             Map<String, Object> objMap = new HashMap<>();
