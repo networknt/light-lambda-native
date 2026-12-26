@@ -46,9 +46,10 @@ public class ResponseCorsMiddleware implements MiddlewareHandler {
             var responseHeaders = responseEvent.getHeaders();
             if (responseHeaders != null) {
                 if (LOG.isTraceEnabled()) LOG.trace("Response headers is not null.");
-                if (MapUtil.getValueIgnoreCase(exchange.getReadOnlyRequest().getHeaders(), "Origin").isPresent()) {
-                    // this is a CORS request, and it is passed the CORS check in the RequestCorsMiddleware.
-                    responseHeaders.put("Access-Control-Allow-Origin", exchange.getReadOnlyRequest().getHeaders().get("Origin"));
+                var requestHeaders = exchange.getReadOnlyRequest().getHeaders();
+                if (requestHeaders != null) {
+                    MapUtil.getValueIgnoreCase(requestHeaders, "Origin")
+                            .ifPresent(origin -> responseHeaders.put("Access-Control-Allow-Origin", origin));
                 }
             }
         }

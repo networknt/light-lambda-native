@@ -64,7 +64,8 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
                     LOG.trace("Found with requestPath = {} prefix = {}", reqPath, pathPrefixAuth.getPrefix());
                     // check jwt and basic first with authorization header, then check the apikey if it is enabled.
                     if (pathPrefixAuth.isBasic() || pathPrefixAuth.isJwt() || pathPrefixAuth.isSwt()) {
-                        Optional<String> optionalAuth = MapUtil.getValueIgnoreCase(exchange.getRequest().getHeaders(), HeaderKey.AUTHORIZATION);
+                        Optional<String> optionalAuth = Optional.ofNullable(exchange.getRequest().getHeaders())
+                            .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.AUTHORIZATION));
                         if (optionalAuth.isEmpty()) {
                             LOG.error("Basic or JWT or SWT is enabled and authorization header is missing.");
                             // set the WWW-Authenticate header to Basic realm="realm"

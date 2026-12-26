@@ -17,7 +17,7 @@ public class AkamaiAddressKeyResolver implements KeyResolver {
     @Override
     public String resolve(LightLambdaExchange exchange) {
         String key = "127.0.0.1";
-        Map<String, String> headerMap = exchange.getResponse().getHeaders();
+        Map<String, String> headerMap = exchange.getRequest().getHeaders();
         Optional<String> valueString = MapUtil.getValueIgnoreCase(headerMap, "True-Client-IP");
         if(valueString.isPresent()) key = valueString.get();
         return key;

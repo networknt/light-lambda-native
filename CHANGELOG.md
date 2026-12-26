@@ -6,15 +6,34 @@
 
 Check `handler.yml` and sourced endpoints before upgrading. HTTP methods now match regardless of case, so a route configured with `GET` can take over requests that previously used the default chain. If the same path appears under both `GET` and `get`, **startup fails when the later path lacks a leading slash**. When the later path starts with `/`, startup logs a warning and keeps the first chain. Consolidate duplicates and keep all required handlers in the surviving chain. See [#201](https://github.com/networknt/light-lambda-native/issues/201).
 
+### Upgrade warning for handler exceptions and direct replies
+
+Before upgrading, search production logs for `Exception in handler:` and fix any handlers that throw. An unhandled exception now stops the chain and returns HTTP 500 (`ERR14004`), replacing any pending backend response. See [#214](https://github.com/networknt/light-lambda-native/issues/214).
+
+Custom response handlers must return `Phase.RESPONSE` from `LambdaHandler.phase()` to run after a direct reply, including a successful CORS preflight. The default request phase is skipped.
+
+### Upgrade warning for rate limits
+
+When limiting by client or user, place `limit` after the security handler that populates the identity. A missing identity returns HTTP 400 (`ERR10073`). All configured time windows now apply, including daily quotas. Paths without a server prefix override share the default server quota.
+
+An enabled rate limiter now fails at startup if a configured resolver cannot be constructed. Use a resolver implementing the Lambda `KeyResolver` interface. The standard address, client and user defaults select the corresponding Lambda implementations.
+
 ### Upgrade warning for transformer rules
 
 Before upgrading, search production logs for exceptions from `RequestTransformerMiddleware` and `ResponseTransformerMiddleware`. Fix any failing rules. A thrown rule exception now returns HTTP 500 even if the backend has already returned a successful response.
 
 ### Fixed
 
+- JWT and SWT pass-through headers come only from verified claims. Client-supplied copies are removed from both header maps even when a claim is missing.
+- Default address, client and user limits retain counters across requests for each key. Disabled limiters skip resolver initialization.
+- Routed responses skip the remaining request handlers and Lambda proxy while retaining response processing.
+- Missing request headers are initialized to an empty, mutable map. The Akamai rate limiter reads the client address from the request.
+- JWT and SWT verification skips absent pass-through claims and no longer takes fixed-length token substrings for logging.
+- Security handlers treat absent request headers as missing credentials. Unified security returns `ERR10002` when a protected route requires an authorization token.
+- Successful CORS preflight replies skip the backend and still run audit and response handlers.
 - Transformers apply changes in rule order, continue after nonmatching rules and stop on validation errors.
 - Header updates handle missing headers and replace names regardless of case.
-- Direct replies skip the backend while preserving audit and response handling. Custom response handlers can opt in by returning `Phase.RESPONSE` from `LambdaHandler.phase()`.
+- Direct replies skip the backend while preserving audit and response handling.
 - Response rules now receive response headers. See [#210](https://github.com/networknt/light-lambda-native/issues/210).
 - Unified security recognizes Basic authentication and header rules match header names under Turkish locales. See [#209](https://github.com/networknt/light-lambda-native/issues/209).
 - Transformers skip missing or empty rule lists when an endpoint defines only request or only response rules. See [#211](https://github.com/networknt/light-lambda-native/issues/211).
