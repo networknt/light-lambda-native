@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -67,7 +68,7 @@ public class OpenApiMiddleware implements MiddlewareHandler {
         /* populate the event with the path parameter values. */
         exchange.getRequest().setPathParameters(this.getPathParamsMap(requestPath, openApiPathString));
 
-        final String httpMethod = exchange.getRequest().getHttpMethod().toLowerCase();
+        final String httpMethod = exchange.getRequest().getHttpMethod().toLowerCase(Locale.ROOT);
         final Operation operation = path.getOperation(httpMethod);
 
         if (operation == null) {
@@ -77,7 +78,7 @@ public class OpenApiMiddleware implements MiddlewareHandler {
         // This handler can identify the openApiOperation and endpoint only. Other info will be added by JwtVerifyHandler.
         final OpenApiOperation openApiOperation = new OpenApiOperation(openApiPathString, path, httpMethod, operation);
 
-        String endpoint = openApiPathString.normalised() + "@" + httpMethod.toLowerCase();
+        String endpoint = openApiPathString.normalised() + "@" + httpMethod;
         Map<String, Object> auditInfo = (exchange.getAttachment(AUDIT_ATTACHMENT_KEY) != null) ? (Map<String, Object>) exchange.getAttachment(AUDIT_ATTACHMENT_KEY) : new HashMap<>();
         auditInfo.put(Constants.ENDPOINT_STRING, endpoint);
         auditInfo.put(Constants.OPENAPI_OPERATION_STRING, openApiOperation);
