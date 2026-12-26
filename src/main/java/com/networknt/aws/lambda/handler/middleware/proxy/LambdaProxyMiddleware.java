@@ -13,7 +13,9 @@ import com.networknt.utility.PathTemplateMatcher;
 import com.networknt.utility.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.SdkBytes;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.async.SdkAsyncHttpClient;
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient;
@@ -27,6 +29,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 
 public class LambdaProxyMiddleware implements MiddlewareHandler {
@@ -41,8 +44,12 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
     private final Map<String, PathTemplateMatcher<String>> methodToMatcherMap = new HashMap<>();
 
     public LambdaProxyMiddleware() {
-        this.config = LambdaProxyConfig.load();
-        this.client = initClient(config);
+        this(LambdaProxyConfig.load(), null);
+    }
+
+    LambdaProxyMiddleware(LambdaProxyConfig config, LambdaAsyncClient client) {
+        this.config = config;
+        this.client = client == null ? initClient(config) : client;
         if (config.isMetricsInjection())
             lookupMetricsMiddleware();
         populateMethodToMatcherMap(config.getFunctions());
@@ -114,7 +121,6 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             LOG.trace("Function name: {}", functionName);
             var res = this.invokeFunction(this.client, functionName, exchange);
             if (res == null) {
-                LOG.error("Failed to invoke lambda function: {}", functionName);
                 return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
             }
             var responseEvent = JsonMapper.fromJson(res, APIGatewayProxyResponseEvent.class);
@@ -203,19 +209,30 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
                     .thenApply(res -> {
                         this.optionalMetricsInject(startTime, exchange);
                         return res.payload().asUtf8String();
-                    })
-                    .exceptionally(e -> {
-                        LOG.error("Error invoking lambda function {}: {}", functionName, e.getClass().getSimpleName());
-                        return null;
                     });
             return futureResponse.get();
-        } catch (ExecutionException e) {
-            LOG.error("Lambda invocation failed for {}: {}", functionName, e.getClass().getSimpleName());
+        } catch (ExecutionException | CompletionException | SdkException e) {
+            logInvocationFailure(functionName, e);
         } catch (InterruptedException e) {
             LOG.error("Lambda invocation interrupted for {}", functionName);
             Thread.currentThread().interrupt();
         }
         return null;
+    }
+
+    private static void logInvocationFailure(String functionName, Throwable failure) {
+        while ((failure instanceof ExecutionException || failure instanceof CompletionException)
+                && failure.getCause() != null) {
+            failure = failure.getCause();
+        }
+        String type = failure.getClass().getSimpleName();
+        if (failure instanceof AwsServiceException aws) {
+            var details = aws.awsErrorDetails();
+            LOG.error("Lambda invocation failed for {}: {}, AWS error code={}, HTTP status={}",
+                    functionName, type, details == null ? null : details.errorCode(), aws.statusCode());
+        } else {
+            LOG.error("Lambda invocation failed for {}: {}", functionName, type);
+        }
     }
 
     @Override
