@@ -155,7 +155,7 @@ class UnifiedSecurityGapsTest {
     @Test
     void routerNeverForwardsDotSegments() throws Exception {
         var calls = new AtomicInteger();
-        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
         server.createContext("/", exchange -> {
             calls.incrementAndGet();
             exchange.sendResponseHeaders(200, -1);
