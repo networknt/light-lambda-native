@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- HTTP methods in `handler.yml` and sourced endpoints now match regardless of case. Requests that previously fell back to the default chain for routes such as `method: GET` now run the configured chain. Check for duplicate routes before upgrading. For the same path, `GET` and `get` now count as duplicates. If the later path starts with `/`, startup logs a warning and keeps the first chain. Otherwise startup fails. See [#201](https://github.com/networknt/light-lambda-native/issues/201).
+
 ## [2.5.1](https://github.com/networknt/light-lambda-native/tree/2.5.1) (2026-11-21)
 
 **Commits:**
