@@ -6,7 +6,9 @@ import com.networknt.aws.lambda.handler.LambdaHandler;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.utility.HeaderKey;
+import com.networknt.config.ConfigException;
 import com.networknt.utility.MapUtil;
+import com.networknt.security.SecurityConfig;
 import com.networknt.security.UnifiedPathPrefixAuth;
 import com.networknt.security.UnifiedSecurityConfig;
 import com.networknt.status.Status;
@@ -29,22 +31,50 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     static final String INVALID_AUTHORIZATION_HEADER = "ERR12003";
     static final String HANDLER_NOT_FOUND = "ERR11200";
     static final String MISSING_PATH_PREFIX_AUTH = "ERR10078";
+    static final String AMBIGUOUS_REQUEST_PATH = "ERR10099";
     private final UnifiedSecurityConfig config;
+    private final Map<String, String> claimHeaders;
 
     public UnifiedSecurityMiddleware() {
-        this.config = UnifiedSecurityConfig.load();
-        LOG.info("UnifiedSecurityMiddleware is constructed");
+        this(UnifiedSecurityConfig.load());
     }
 
     public UnifiedSecurityMiddleware(String configName) {
-        this.config = UnifiedSecurityConfig.load(configName);
+        this(UnifiedSecurityConfig.load(configName));
+    }
+
+    private UnifiedSecurityMiddleware(UnifiedSecurityConfig config) {
+        rejectHmacProfiles(config);
+        this.config = config;
+        this.claimHeaders = SecurityConfig.load().getPassThroughClaims();
         LOG.info("UnifiedSecurityMiddleware is constructed");
+    }
+
+    /** HMAC isn't supported here. Fail at startup instead of accepting requests without the required signature. */
+    private static void rejectHmacProfiles(UnifiedSecurityConfig config) {
+        if (!config.isEnabled() || config.getPathPrefixAuths() == null) return;
+        for (UnifiedPathPrefixAuth policy : config.getPathPrefixAuths()) {
+            if (policy.getHmacProfile() != null) {
+                throw new ConfigException("hmacProfile is not supported by light-lambda-native. Remove it from the unified-security prefix "
+                        + policy.getPrefix() + '.');
+            }
+        }
     }
 
     @Override
     public Status execute(LightLambdaExchange exchange) {
         String path = exchange.getRequest().getPath();
-        if (config.getAnonymousPrefixes() != null && config.getAnonymousPrefixes().stream().anyMatch(path::startsWith)) {
+        // These headers belong to verified claims, even when the selected policy needs no token.
+        ClaimHeaders.clear(exchange.getRequest(), claimHeaders);
+        // The router forwards the original path, so a backend could resolve a dot segment to a path with a different policy.
+        if (RequestPaths.hasDotSegment(path)) {
+            LOG.error("Rejected a request path with a dot segment");
+            // Spell out the status because an older light-4j status.yml doesn't define this code.
+            return new Status(400, AMBIGUOUS_REQUEST_PATH, "AMBIGUOUS_REQUEST_PATH",
+                    "The request path must not contain dot segments.");
+        }
+        if (config.getAnonymousPrefixes() != null && config.getAnonymousPrefixes().stream()
+                .anyMatch(prefix -> RequestPaths.matchesSegments(path, prefix))) {
             return successMiddlewareStatus();
         }
         if (config.getPathPrefixAuths() != null) {
@@ -61,7 +91,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         // Authorization schemes take precedence when a prefix also configures an API key.
         if (!policy.isBasic() && !policy.isJwt() && !policy.isSwt()) {
             if (policy.isApikey()) {
-                return invoke(API_KEY, ApiKeyMiddleware.class, handler -> handler.handleApiKey(exchange, path));
+                return invoke(API_KEY, ApiKeyMiddleware.class, handler -> handler.handleRequiredApiKey(exchange, path));
             }
             return new Status(MISSING_PATH_PREFIX_AUTH, path);
         }
