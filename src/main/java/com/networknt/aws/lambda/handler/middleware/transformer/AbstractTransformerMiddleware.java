@@ -16,6 +16,9 @@ import java.util.Map;
 public abstract class AbstractTransformerMiddleware implements MiddlewareHandler {
     private static final Logger LOG = LoggerFactory.getLogger(AbstractTransformerMiddleware.class);
 
+    // Both transformer phases share the endpoint map until the rule configuration is reloaded.
+    private static volatile Map<String, Object> validatedEndpoints;
+
     public AbstractTransformerMiddleware() {
         LOG.info("AbstractTransformerMiddleware is constructed");
     }
@@ -35,6 +38,27 @@ public abstract class AbstractTransformerMiddleware implements MiddlewareHandler
         if (endpoints == null) {
             LOG.error("RuleExecutor endpoint rules are null");
             return List.of();
+        }
+        return findRules(endpoints, method, path, phase);
+    }
+
+    private static synchronized void validateEndpoints(Map<String, Object> endpoints) {
+        if (validatedEndpoints == endpoints) {
+            return;
+        }
+        for (String rawKey : endpoints.keySet()) {
+            String key = rawKey.trim();
+            int separator = key.lastIndexOf(ConfigUtils.DELIMITOR);
+            if (separator < 0 || separator == key.length() - 1) {
+                LOG.error("Ignoring transformer rule key '{}' without a method. Expected path@method", rawKey);
+            }
+        }
+        validatedEndpoints = endpoints;
+    }
+
+    static List<String> findRules(Map<String, Object> endpoints, String method, String path, String phase) {
+        if (validatedEndpoints != endpoints) {
+            validateEndpoints(endpoints);
         }
         // Preserve the configured order and match paths only at segment boundaries.
         for (var endpoint : endpoints.entrySet()) {
