@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.SdkBytes;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.async.SdkAsyncHttpClient;
@@ -29,6 +30,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -252,9 +254,21 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             var details = aws.awsErrorDetails();
             LOG.error("Lambda invocation failed for {}: {}, AWS error code={}, HTTP status={}",
                     functionName, type, details == null ? null : details.errorCode(), aws.statusCode());
+        } else if (failure instanceof SdkClientException) {
+            LOG.error("Lambda invocation failed for {}: {}", functionName, causeTypes(failure));
         } else {
             LOG.error("Lambda invocation failed for {}: {}", functionName, type);
         }
+    }
+
+    private static String causeTypes(Throwable failure) {
+        var types = new StringJoiner(" > ");
+        // Bound traversal even for cyclic exception chains.
+        for (int depth = 0; failure != null && depth < 8; depth++) {
+            types.add(failure.getClass().getSimpleName());
+            failure = failure.getCause();
+        }
+        return types.toString();
     }
 
     @Override

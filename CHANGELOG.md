@@ -36,9 +36,11 @@ Before upgrading, search production logs for exceptions from `RequestTransformer
 
 ### Upgrade warning for credential exposure
 
-Earlier versions could log tokens, API keys and client secrets. The bundled `logback.xml` enabled trace logging by default. If you used that configuration, restrict access to affected logs or delete them in line with your retention policy. Rotate any exposed long-lived credentials. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
+Earlier versions could log tokens, API keys and client secrets. The bundled `logback.xml` enabled trace logging by default. If you used that configuration or enabled debug or trace logging for `com.networknt` in a custom configuration, restrict access to affected logs or delete them in line with your retention policy. Rotate any exposed long-lived credentials. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
 
 ### Fixed
+
+- Metrics diagnostics omit audit maps and tag values. Lambda client failures log the exception types in the cause chain without their messages.
 
 - Lambda proxy calls now return `ERR10086` when the backend reports a function error or returns an invalid response, including a missing status code. Logs identify the function without exposing its payload. See [#240](https://github.com/networknt/light-lambda-native/issues/240).
 

@@ -9,6 +9,7 @@ import com.networknt.aws.lambda.LambdaContext;
 import com.networknt.aws.lambda.app.LambdaApp;
 import com.networknt.aws.lambda.app.LambdaStreamApp;
 import com.networknt.aws.lambda.handler.middleware.router.LambdaRouterMiddleware;
+import com.networknt.aws.lambda.handler.middleware.metrics.APMMetricsMiddleware;
 import com.networknt.exception.ExpiredTokenException;
 import com.networknt.monad.Failure;
 import com.networknt.security.VerificationException;
@@ -243,6 +244,21 @@ class TokenPrivacyTest {
         assertEquals(401, middleware.execute(exchange).getStatusCode());
         assertPrivateLogs();
         assertDiagnostic("fixture-service", "401");
+    }
+
+    @Test
+    void metricsTraceOmitsPrimaryAndScopeClaims() {
+        var exchange = exchange("Bearer " + PRIMARY);
+        var claims = new JwtClaims();
+        claims.setSubject(CLAIM);
+        var audit = new HashMap<String, Object>();
+        audit.put(Constants.SUBJECT_CLAIMS, claims);
+        audit.put(Constants.ACCESS_CLAIMS, claims);
+        audit.put(Constants.CLIENT_ID_STRING, SECRET);
+        audit.put(Constants.ENDPOINT_STRING, PATH);
+        exchange.addAttachment(AUDIT_ATTACHMENT_KEY, audit);
+        new APMMetricsMiddleware().injectMetrics(exchange, System.nanoTime(), "privacy-test", PATH);
+        assertPrivateLogs();
     }
 
     @Test
