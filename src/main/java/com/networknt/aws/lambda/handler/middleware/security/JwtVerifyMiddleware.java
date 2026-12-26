@@ -78,7 +78,10 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
         LOG.debug("JwtVerifyMiddleware.executeMiddleware starts");
         LOG.debug("JWT Verification Time - Start: {}", System.currentTimeMillis());
         String reqPath = exchange.getRequest().getPath();
-        if (config.getSkipPathPrefixes() != null && config.getSkipPathPrefixes().stream().anyMatch(reqPath::startsWith)) {
+        // Skipped requests must not carry client-sent copies of verified claims.
+        ClaimHeaders.clear(exchange.getRequest(), config.getPassThroughClaims());
+        if (config.getSkipPathPrefixes() != null && !RequestPaths.hasDotSegment(reqPath)
+                && config.getSkipPathPrefixes().stream().anyMatch(reqPath::startsWith)) {
             LOG.trace("Skip request path base on skipPathPrefixes for {}", reqPath);
             return successMiddlewareStatus();
         }
@@ -156,6 +159,7 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
 
                             if (operation == null) {
                                 if (config.isSkipVerifyScopeWithoutSpec()) {
+                                    ClaimHeaders.apply(exchange.getRequest(), config.getPassThroughClaims(), claims::getClaimValue);
                                     LOG.debug("JwtVerifyHandler.execute ends without verifying scope due to spec.");
                                     return successMiddlewareStatus();
                                 }

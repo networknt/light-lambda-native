@@ -1,0 +1,294 @@
+package com.networknt.aws.lambda.handler.middleware.security;
+
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
+import com.networknt.aws.lambda.LambdaContext;
+import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.Handler;
+import com.networknt.aws.lambda.handler.LambdaHandler;
+import com.networknt.aws.lambda.handler.chain.Chain;
+import com.networknt.aws.lambda.handler.middleware.router.LambdaRouterMiddleware;
+import com.networknt.client.oauth.TokenInfo;
+import com.networknt.config.Config;
+import com.networknt.config.ConfigException;
+import com.networknt.monad.Result;
+import com.networknt.monad.Success;
+import com.networknt.oas.model.Operation;
+import com.networknt.oas.model.Path;
+import com.networknt.openapi.ApiNormalisedPath;
+import com.networknt.openapi.OpenApiOperation;
+import com.networknt.security.JwtVerifier;
+import com.networknt.security.SecurityConfig;
+import com.networknt.security.SwtVerifier;
+import com.networknt.security.UnifiedSecurityConfig;
+import com.networknt.status.Status;
+import com.networknt.utility.Constants;
+import com.sun.net.httpserver.HttpServer;
+import org.jose4j.jwt.JwtClaims;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.lang.reflect.Proxy;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static com.networknt.aws.lambda.handler.middleware.audit.AuditMiddleware.AUDIT_ATTACHMENT_KEY;
+import static org.junit.jupiter.api.Assertions.*;
+
+@Isolated
+class UnifiedSecurityGapsTest {
+    private static final String POLICY = "unified-security-gaps";
+    private static final String API_KEYS = "apikey-gaps";
+    private static final String BASIC = "Basic " + Base64.getEncoder()
+            .encodeToString("test:fixture".getBytes(StandardCharsets.UTF_8));
+    private final Config config = Config.getInstance();
+    private final Map<String, LambdaHandler> handlers = Handler.getHandlers();
+    private final Map<String, LambdaHandler> saved = new HashMap<>(handlers);
+    private APIGatewayProxyRequestEvent forwarded;
+
+    @BeforeEach
+    void configure() {
+        cache(POLICY, Map.of("enabled", true, "anonymousPrefixes", List.of("/health", "/public/"),
+                "pathPrefixAuths", List.of(
+                        Map.of("prefix", "/healthcare", "jwt", true),
+                        Map.of("prefix", "/jwt", "jwt", true),
+                        Map.of("prefix", "/swt", "swt", true),
+                        Map.of("prefix", "/basic", "basic", true),
+                        Map.of("prefix", "/apikey", "apikey", true))));
+        cache(API_KEYS, Map.of("enabled", true, "hashEnabled", false, "pathPrefixAuths",
+                List.of(Map.of("pathPrefix", "/apikey", "headerName", "X-Key", "apiKey", "fixture"))));
+        Map<String, Object> security = new HashMap<>(config.getJsonMapConfig("unified-bearer"));
+        security.put("passThroughClaims", Map.of("iss", "X-Issuer", "clientId", "X-Identity"));
+        cache(SecurityConfig.CONFIG_NAME, security);
+        registerTokenHandlers(SecurityConfig.load());
+        handlers.put("basic", new BasicAuthMiddleware("unified-basic"));
+        handlers.put("apikey", new ApiKeyMiddleware(API_KEYS));
+    }
+
+    private void registerTokenHandlers(SecurityConfig security) {
+        handlers.put("jwt", new JwtVerifyMiddleware(security, new JwtVerifier(security) {
+            @Override
+            public JwtClaims verifyJwt(String token, boolean ignoreExpiry, boolean isToken, String prefix,
+                                       String path, List<String> services) {
+                var claims = new JwtClaims();
+                claims.setIssuer("verified");
+                return claims;
+            }
+        }));
+        handlers.put("swt", new SwtVerifyMiddleware(security, new SwtVerifier(security) {
+            @Override
+            public Result<TokenInfo> verifySwt(String token, String path, List<String> services,
+                                               String clientId, String clientSecret) {
+                var info = new TokenInfo();
+                info.setIss("verified");
+                return Success.of(info);
+            }
+        }));
+    }
+
+    private void cache(String name, Map<String, Object> settings) {
+        config.clearConfigCache(name);
+        config.putInConfigCache(name, settings);
+    }
+
+    @AfterEach
+    void restore() {
+        handlers.clear();
+        handlers.putAll(saved);
+        for (String name : List.of(POLICY, API_KEYS, SecurityConfig.CONFIG_NAME)) config.clearConfigCache(name);
+    }
+
+    private static APIGatewayProxyRequestEvent request(String path) {
+        var headers = new HashMap<String, String>();
+        if (path.startsWith("/basic")) headers.put("Authorization", BASIC);
+        if (path.startsWith("/jwt")) headers.put("Authorization", "Bearer eyJ.fixture.token");
+        if (path.startsWith("/swt")) headers.put("Authorization", "Bearer opaque-fixture");
+        if (path.startsWith("/apikey")) headers.put("X-Key", "fixture");
+        return new APIGatewayProxyRequestEvent().withPath(path).withHttpMethod("GET").withHeaders(headers);
+    }
+
+    private APIGatewayProxyResponseEvent run(APIGatewayProxyRequestEvent request, LambdaHandler backend) {
+        var chain = new Chain();
+        chain.addChainable(new UnifiedSecurityMiddleware(POLICY));
+        chain.addChainable(backend);
+        chain.setFinalized(true);
+        var exchange = new LightLambdaExchange(new LambdaContext("gaps"), chain);
+        exchange.setInitialRequest(request);
+        exchange.executeChain();
+        return exchange.getFinalizedResponse(false);
+    }
+
+    private APIGatewayProxyResponseEvent run(APIGatewayProxyRequestEvent request) {
+        return run(request, new LambdaHandler() {
+            public boolean isEnabled() { return true; }
+
+            public Status execute(LightLambdaExchange exchange) {
+                forwarded = exchange.getFinalizedRequest(false);
+                exchange.setInitialResponse(new APIGatewayProxyResponseEvent().withStatusCode(200));
+                return successMiddlewareStatus();
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/health/../jwt", "/health/%2e%2e/jwt", "/health/.%2E/jwt", "/health/%252e%252e/jwt",
+            "/health/..%2fjwt", "/health/..%252Fjwt", "/health/..\\jwt", "/health/..%5cjwt", "/health/..;a=b/jwt",
+            "/health/..%3ba=b/jwt", "/health/x/../../jwt", "/health/./../jwt", "/health/..", "/health/.",
+            "/apikey/../basic"})
+    void dotSegmentsNeverReachBackend(String path) {
+        var response = run(request(path));
+        assertNull(forwarded);
+        assertEquals(400, response.getStatusCode());
+        assertTrue(response.getBody().contains("ERR10099"), response.getBody());
+    }
+
+    @Test
+    void routerNeverForwardsDotSegments() throws Exception {
+        var calls = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            calls.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            for (String path : List.of("/health", "/health/../jwt")) {
+                var request = request(path);
+                request.getHeaders().put("service_id", "fixture");
+                var response = run(request, new LambdaRouterMiddleware() {
+                    @Override
+                    protected String resolveHost(String serviceId) {
+                        return "http://127.0.0.1:" + server.getAddress().getPort();
+                    }
+                });
+                assertEquals(path.equals("/health") ? 200 : 400, response.getStatusCode(), path);
+                assertEquals(1, calls.get(), path);
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/health", "/health/", "/health/live", "/health/.well-known", "/health/...",
+            "/health/v1.2/a..b", "/health/a%20b", "/health/%2Ehidden", "/public/", "/public/page"})
+    void anonymousPathsReachBackend(String path) {
+        assertEquals(200, run(request(path)).getStatusCode());
+        assertNotNull(forwarded);
+    }
+
+    @Test
+    void anonymousPrefixesMatchWholeSegments() {
+        assertTrue(run(request("/healthcare")).getBody().contains("ERR10002"));
+        assertTrue(run(request("/health-check")).getBody().contains("ERR10078"));
+        assertTrue(run(request("/public")).getBody().contains("ERR10078"));
+        assertNull(forwarded);
+        for (String prefix : List.of("/", "")) {
+            cache(POLICY, Map.of("enabled", true, "anonymousPrefixes", List.of(prefix)));
+            assertEquals(prefix.isEmpty() ? 400 : 200, run(request("/healthcare")).getStatusCode(), prefix);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "empty", "unrelated"})
+    void unifiedApiKeyPolicyRequiresMatchingEntry(String entries) {
+        Map<String, Object> settings = new HashMap<>(Map.of("enabled", true));
+        if (entries.equals("empty")) settings.put("pathPrefixAuths", List.of());
+        if (entries.equals("unrelated")) settings.put("pathPrefixAuths",
+                List.of(Map.of("pathPrefix", "/other", "headerName", "X-Key", "apiKey", "fixture")));
+        cache(API_KEYS, settings);
+        var handler = new ApiKeyMiddleware(API_KEYS);
+        handlers.put("apikey", handler);
+        var response = run(request("/apikey"));
+        assertNull(forwarded);
+        assertEquals(401, response.getStatusCode());
+        assertTrue(response.getBody().contains("ERR10075"));
+
+        // The standalone handler still skips paths without an entry.
+        var exchange = new LightLambdaExchange(new LambdaContext("gaps"), null);
+        exchange.setInitialRequest(request("/apikey"));
+        assertEquals(200, handler.execute(exchange).getStatusCode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/health", "/basic", "/apikey", "/jwt", "/swt"})
+    void onlyVerifiedClaimsReachBackend(String path) {
+        var request = request(path);
+        request.getHeaders().putAll(Map.of("X-Issuer", "forged", "x-issuer", "forged", "x-identity", "forged",
+                "Other", "keep"));
+        request.setMultiValueHeaders(Map.of("X-ISSUER", List.of("forged"), "X-Identity", List.of("forged"),
+                "Other", List.of("a", "b")));
+        assertEquals(200, run(request).getStatusCode());
+        boolean token = List.of("/jwt", "/swt").contains(path);
+        assertEquals(token ? "verified" : null, forwarded.getHeaders().get("X-Issuer"));
+        assertNull(forwarded.getHeaders().get("x-issuer"));
+        assertNull(forwarded.getHeaders().get("x-identity"));
+        assertEquals("keep", forwarded.getHeaders().get("Other"));
+        assertEquals(Map.of("Other", List.of("a", "b")), forwarded.getMultiValueHeaders());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"jwt", "swt"})
+    void standaloneTokenHandlersProtectEarlyExits(String alias) {
+        Map<String, Object> settings = new HashMap<>(SecurityConfig.load().getMappedConfig());
+        settings.put("skipPathPrefixes", List.of("/health"));
+        settings.put("enableVerifyScope", true);
+        settings.put("skipVerifyScopeWithoutSpec", true);
+        cache(SecurityConfig.CONFIG_NAME, settings);
+        registerTokenHandlers(SecurityConfig.load());
+
+        var skipped = standalone("/health", null);
+        assertEquals(200, handlers.get(alias).execute(skipped).getStatusCode());
+        assertNull(skipped.getRequest().getHeaders().get("x-issuer"));
+
+        assertEquals(401, handlers.get(alias).execute(standalone("/health/../admin", null)).getStatusCode());
+
+        var withoutSpec = standalone("/" + alias, request("/" + alias).getHeaders().get("Authorization"));
+        withoutSpec.addAttachment(AUDIT_ATTACHMENT_KEY, new HashMap<>(Map.of(
+                Constants.OPENAPI_OPERATION_STRING, operationWithoutSpec("/" + alias))));
+        assertEquals(200, handlers.get(alias).execute(withoutSpec).getStatusCode());
+        assertNull(withoutSpec.getRequest().getHeaders().get("x-issuer"));
+        assertEquals("verified", withoutSpec.getRequest().getHeaders().get("X-Issuer"));
+    }
+
+    private static OpenApiOperation operationWithoutSpec(String path) {
+        return new OpenApiOperation(new ApiNormalisedPath(path, ""), stub(Path.class), "get", stub(Operation.class)) {
+            @Override
+            public Operation getOperation() { return null; }
+        };
+    }
+
+    private static <T> T stub(Class<T> type) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> null));
+    }
+
+    private static LightLambdaExchange standalone(String path, String authorization) {
+        var exchange = new LightLambdaExchange(new LambdaContext("gaps"), null);
+        var headers = new HashMap<>(Map.of("x-issuer", "forged"));
+        if (authorization != null) headers.put("Authorization", authorization);
+        exchange.setInitialRequest(new APIGatewayProxyRequestEvent().withPath(path).withHeaders(headers));
+        return exchange;
+    }
+
+    @Test
+    void hmacProfileFailsAtStartup() {
+        var rules = List.of(Map.of("prefix", "/webhook", "jwt", true, "hmacProfile", "github"));
+        cache(POLICY, Map.of("enabled", true, "pathPrefixAuths", rules));
+        assertNotNull(UnifiedSecurityConfig.load(POLICY));
+        var failure = assertThrows(ConfigException.class, () -> new UnifiedSecurityMiddleware(POLICY));
+        assertTrue(failure.getMessage().contains("/webhook"));
+        cache(POLICY, Map.of("enabled", false, "pathPrefixAuths", rules));
+        assertFalse(new UnifiedSecurityMiddleware(POLICY).isEnabled());
+    }
+}
