@@ -1,0 +1,16 @@
+enabled: true
+anonymousPrefixes:
+  - /jwt/public
+pathPrefixAuths:
+  - prefix: /jwt
+    jwt: true
+  - prefix: /basic
+    basic: true
+  - prefix: /swt
+    swt: true
+  - prefix: /test1
+    apikey: true
+  - prefix: /both
+    jwt: true
+    swt: true
+  - prefix: /empty

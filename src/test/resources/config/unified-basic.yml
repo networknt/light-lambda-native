@@ -1,0 +1,6 @@
+enabled: true
+users:
+  - username: test
+    password: fixture
+    paths:
+      - /

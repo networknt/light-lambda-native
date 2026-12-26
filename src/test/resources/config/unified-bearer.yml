@@ -1,0 +1,9 @@
+enableVerifyJwt: true
+enableVerifySwt: true
+enableVerifyScope: false
+bootstrapFromKeyService: false
+swtClientIdHeader: X-Client-Id
+swtClientSecretHeader: X-Client-Secret
+jwt:
+  clockSkewInSeconds: 60
+  keyResolver: JsonWebKeySet
