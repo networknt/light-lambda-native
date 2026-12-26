@@ -126,6 +126,12 @@ direct-registry.directUrls:
 
 # client.yml
 client.multipleAuthServers: true
+client.pathPrefixServices:
+  /pets: com.networknt.petstore-1.0.0
+client.tokenKeyServiceIdAuthServers:
+  com.networknt.petstore-1.0.0:
+    server_url: https://localhost:7773
+    uri: /oauth2/key
 client.tokenCcServiceIdAuthServers:
   com.networknt.petstore-1.0.0:
     server_url: https://localhost:7773
