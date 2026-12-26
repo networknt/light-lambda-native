@@ -159,24 +159,16 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                             return status;
                         }
                     }
-                    // pass through claims through request headers after verification is done.
-                    if (config.getPassThroughClaims() != null && !config.getPassThroughClaims().isEmpty()) {
+                    ClaimHeaders.apply(exchange.getRequest(), config.getPassThroughClaims(), key -> {
                         try {
-                            for (Map.Entry<String, String> entry : config.getPassThroughClaims().entrySet()) {
-                                String key = entry.getKey();
-                                String header = entry.getValue();
-                                Field field = tokenInfo.getClass().getDeclaredField(key);
-                                field.setAccessible(true);
-                                Object value = field.get(tokenInfo);
-                                if (value == null) {
-                                    continue;
-                                }
-                                headerMap.put(header, value.toString());
-                            }
-                        } catch (Exception e) {
-                            LOG.error("Exception:", e);
+                            Field field = tokenInfo.getClass().getDeclaredField(key);
+                            field.setAccessible(true);
+                            return field.get(tokenInfo);
+                        } catch (ReflectiveOperationException e) {
+                            LOG.warn("Cannot read configured SWT claim {}", key, e);
+                            return null;
                         }
-                    }
+                    });
                     LOG.trace("complete SWT verification for request path = {}", exchange.getRequest().getPath());
                     LOG.debug("SwtVerifyMiddleware.execute ends.");
 

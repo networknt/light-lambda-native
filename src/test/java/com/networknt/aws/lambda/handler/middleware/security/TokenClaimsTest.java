@@ -15,6 +15,7 @@ import org.jose4j.jwt.JwtClaims;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -24,7 +25,13 @@ class TokenClaimsTest {
     private LightLambdaExchange request(String token) {
         var exchange = new LightLambdaExchange(new LambdaContext("claims"), null);
         exchange.setInitialRequest(new APIGatewayProxyRequestEvent().withPath("/pets"));
-        exchange.getRequest().getHeaders().put("Authorization", "Bearer " + token);
+        exchange.getRequest().setHeaders(Map.of("Authorization", "Bearer " + token,
+                "X-Subject", "untrusted", "x-subject", "untrusted",
+                "X-ISSUER", "untrusted", "x-issuer", "untrusted"));
+        exchange.getRequest().setMultiValueHeaders(Map.of(
+                "X-Subject", List.of("untrusted"), "X-SUBJECT", List.of("untrusted"),
+                "X-Issuer", List.of("untrusted"), "x-issuer", List.of("untrusted"),
+                "Other", List.of("a", "b")));
         return exchange;
     }
 
@@ -47,8 +54,9 @@ class TokenClaimsTest {
         });
         var exchange = request("fixture-token");
         assertEquals(200, handler.execute(exchange).getStatusCode());
-        assertFalse(exchange.getRequest().getHeaders().containsKey("X-Subject"));
-        assertEquals("issuer", exchange.getRequest().getHeaders().get("X-Issuer"));
+        assertEquals(Map.of("Authorization", "Bearer fixture-token", "X-Issuer", "issuer"),
+                exchange.getRequest().getHeaders());
+        assertEquals(Map.of("Other", List.of("a", "b")), exchange.getRequest().getMultiValueHeaders());
     }
 
     @Test
@@ -66,7 +74,8 @@ class TokenClaimsTest {
         assertEquals(401, handler.execute(request("bad")).getStatusCode());
         var exchange = request("fixture-token");
         assertEquals(200, handler.execute(exchange).getStatusCode());
-        assertFalse(exchange.getRequest().getHeaders().containsKey("X-Subject"));
-        assertEquals("issuer", exchange.getRequest().getHeaders().get("X-Issuer"));
+        assertEquals(Map.of("Authorization", "Bearer fixture-token", "X-Issuer", "issuer"),
+                exchange.getRequest().getHeaders());
+        assertEquals(Map.of("Other", List.of("a", "b")), exchange.getRequest().getMultiValueHeaders());
     }
 }

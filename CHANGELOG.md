@@ -12,7 +12,11 @@ Before upgrading, search production logs for `Exception in handler:` and fix any
 
 Custom response handlers must return `Phase.RESPONSE` from `LambdaHandler.phase()` to run after a direct reply, including a successful CORS preflight. The default request phase is skipped.
 
-Rate limiter initialization now fails at startup if a configured resolver cannot be constructed. Use a resolver implementing the Lambda `KeyResolver` interface. The standard address, client and user defaults select the corresponding Lambda implementations.
+### Upgrade warning for rate limits
+
+When limiting by client or user, place `limit` after the security handler that populates the identity. A missing identity returns HTTP 400 (`ERR10073`). All configured time windows now apply, including daily quotas. Paths without a server prefix override share the default server quota.
+
+An enabled rate limiter now fails at startup if a configured resolver cannot be constructed. Use a resolver implementing the Lambda `KeyResolver` interface. The standard address, client and user defaults select the corresponding Lambda implementations.
 
 ### Upgrade warning for transformer rules
 
@@ -20,6 +24,8 @@ Before upgrading, search production logs for exceptions from `RequestTransformer
 
 ### Fixed
 
+- JWT and SWT pass-through headers come only from verified claims. Client-supplied copies are removed from both header maps even when a claim is missing.
+- Default address, client and user limits retain counters across requests for each key. Disabled limiters skip resolver initialization.
 - Routed responses skip the remaining request handlers and Lambda proxy while retaining response processing.
 - Missing request headers are initialized to an empty, mutable map. The Akamai rate limiter reads the client address from the request.
 - JWT and SWT verification skips absent pass-through claims and no longer takes fixed-length token substrings for logging.

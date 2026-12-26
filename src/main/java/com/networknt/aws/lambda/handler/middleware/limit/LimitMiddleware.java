@@ -6,6 +6,7 @@ import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.aws.lambda.utility.HeaderValue;
+import com.networknt.exception.FrameworkException;
 import com.networknt.limit.LimitConfig;
 import com.networknt.limit.RateLimitResponse;
 import com.networknt.status.Status;
@@ -28,7 +29,7 @@ public class LimitMiddleware implements MiddlewareHandler {
     public LimitMiddleware(String configName) {
         config = LimitConfig.load(configName);
         try {
-            rateLimiter = new RateLimiter(config);
+            rateLimiter = config.isEnabled() ? new RateLimiter(config) : null;
         } catch (Exception e) {
             throw new IllegalStateException("Cannot initialize rate limiter for " + configName, e);
         }
@@ -38,7 +39,18 @@ public class LimitMiddleware implements MiddlewareHandler {
     public Status execute(final LightLambdaExchange exchange) {
         LOG.debug("LimitMiddleware.execute starts.");
 
-        RateLimitResponse rateLimitResponse = rateLimiter.handleRequest(exchange, config.getKey());
+        if (rateLimiter == null) {
+            return disabledMiddlewareStatus();
+        }
+        RateLimitResponse rateLimitResponse;
+        try {
+            rateLimitResponse = rateLimiter.handleRequest(exchange, config.getKey());
+        } catch (FrameworkException e) {
+            if (e.getStatus() == null) {
+                throw e;
+            }
+            return e.getStatus();
+        }
         if (rateLimitResponse.isAllow()) {
             LOG.debug("LimitHandler.handleRequest ends.");
             return successMiddlewareStatus();
@@ -63,6 +75,6 @@ public class LimitMiddleware implements MiddlewareHandler {
 
     @Override
     public boolean isEnabled() {
-        return config.isEnabled();
+        return rateLimiter != null && config.isEnabled();
     }
 }

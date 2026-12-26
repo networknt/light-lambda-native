@@ -179,18 +179,7 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                             }
                         }
 
-                        // pass through claims through request headers after verification is done.
-                        if (config.getPassThroughClaims() != null && !config.getPassThroughClaims().isEmpty()) {
-                            for (Map.Entry<String, String> entry : config.getPassThroughClaims().entrySet()) {
-                                String key = entry.getKey();
-                                String header = entry.getValue();
-                                Object value = claims.getClaimValue(key);
-                                if (value == null) {
-                                    continue;
-                                }
-                                headers.put(header, value.toString());
-                            }
-                        }
+                        ClaimHeaders.apply(exchange.getRequest(), config.getPassThroughClaims(), claims::getClaimValue);
 
                         LOG.trace("complete JWT verification for request path = {}", exchange.getRequest().getPath());
                         LOG.debug("JWT Verification Time - Finish: {}", System.currentTimeMillis());
