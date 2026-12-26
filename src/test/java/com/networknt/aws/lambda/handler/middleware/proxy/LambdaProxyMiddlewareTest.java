@@ -18,11 +18,13 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.lambda.LambdaAsyncClient;
 import software.amazon.awssdk.services.lambda.model.InvokeRequest;
 import software.amazon.awssdk.services.lambda.model.InvokeResponse;
 import software.amazon.awssdk.services.lambda.model.LambdaException;
 
+import java.net.ConnectException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -72,6 +74,12 @@ public class LambdaProxyMiddlewareTest {
     void logsTimeoutInsteadOfCompletionWrapper() {
         var timeout = ApiCallTimeoutException.create(1000);
         assertSafeFailure(CompletableFuture.failedFuture(new CompletionException(timeout)), "ApiCallTimeoutException");
+    }
+
+    @Test
+    void logsSdkClientCauseTypesWithoutMessages() {
+        var error = SdkClientException.create("private-credential", new ConnectException("private-credential"));
+        assertSafeFailure(CompletableFuture.failedFuture(error), "SdkClientException > ConnectException");
     }
 
     @Test
