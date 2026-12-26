@@ -22,6 +22,7 @@ import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.lambda.LambdaAsyncClient;
 import software.amazon.awssdk.services.lambda.model.InvokeRequest;
+import software.amazon.awssdk.services.lambda.model.InvokeResponse;
 
 import java.net.URI;
 import java.time.Duration;
@@ -123,7 +124,14 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             if (res == null) {
                 return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
             }
-            var responseEvent = JsonMapper.fromJson(res, APIGatewayProxyResponseEvent.class);
+            if (res.functionError() != null) {
+                LOG.error("Lambda function {} failed: functionError={}", functionName, res.functionError());
+                return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
+            }
+            var responseEvent = parseResponse(functionName, res);
+            if (responseEvent == null) {
+                return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
+            }
             LOG.trace("Response status: {} -- Body length: {}", responseEvent.getStatusCode(),
                     responseEvent.getBody() == null ? 0 : responseEvent.getBody().length());
             if (responseEvent.getIsBase64Encoded() == null && responseEvent.getBody() != null) {
@@ -191,7 +199,7 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
         return method.toLowerCase(Locale.ROOT);
     }
 
-    private String invokeFunction(
+    private InvokeResponse invokeFunction(
             final LambdaAsyncClient client,
             final String functionName,
             final LightLambdaExchange exchange
@@ -205,10 +213,10 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
                     .payload(payload)
                     .build();
             long startTime = System.nanoTime();
-            CompletableFuture<String> futureResponse = client.invoke(request)
+            CompletableFuture<InvokeResponse> futureResponse = client.invoke(request)
                     .thenApply(res -> {
                         this.optionalMetricsInject(startTime, exchange);
-                        return res.payload().asUtf8String();
+                        return res;
                     });
             return futureResponse.get();
         } catch (ExecutionException | CompletionException | SdkException e) {
@@ -216,6 +224,20 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
         } catch (InterruptedException e) {
             LOG.error("Lambda invocation interrupted for {}", functionName);
             Thread.currentThread().interrupt();
+        }
+        return null;
+    }
+
+    private static APIGatewayProxyResponseEvent parseResponse(String functionName, InvokeResponse response) {
+        try {
+            var event = JsonMapper.fromJson(response.payload().asUtf8String(), APIGatewayProxyResponseEvent.class);
+            if (event != null && event.getStatusCode() != null) {
+                return event;
+            }
+            LOG.error("Invalid Lambda response from {}: missing response or statusCode", functionName);
+        } catch (RuntimeException e) {
+            // Deserialization errors can quote the response body.
+            LOG.error("Invalid Lambda response from {}: {}", functionName, e.getClass().getSimpleName());
         }
         return null;
     }

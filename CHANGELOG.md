@@ -40,6 +40,8 @@ Earlier versions could log tokens, API keys and client secrets. The bundled `log
 
 ### Fixed
 
+- Lambda proxy calls now return `ERR10086` when the backend reports a function error or returns an invalid response, including a missing status code. Logs identify the function without exposing its payload. See [#240](https://github.com/networknt/light-lambda-native/issues/240).
+
 - Lambda invocation failures log the underlying exception type and, for AWS service errors, the error code and HTTP status. DynamoDB cache updates omit cached values. See [#237](https://github.com/networknt/light-lambda-native/issues/237).
 - A scope token with an unknown signing key now returns `ERR10003` (invalid scope token) instead of `ERR10000` (invalid authorization token). See [#234](https://github.com/networknt/light-lambda-native/issues/234).
 

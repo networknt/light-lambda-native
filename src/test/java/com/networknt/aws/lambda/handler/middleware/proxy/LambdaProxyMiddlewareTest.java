@@ -9,11 +9,15 @@ import com.networknt.aws.lambda.InvocationResponse;
 import com.networknt.aws.lambda.LambdaContext;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.TestUtils;
+import com.networknt.aws.lambda.handler.chain.Chain;
+import com.networknt.aws.lambda.handler.chain.ChainExecutor;
 import com.networknt.status.Status;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.core.SdkBytes;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.services.lambda.LambdaAsyncClient;
 import software.amazon.awssdk.services.lambda.model.InvokeRequest;
 import software.amazon.awssdk.services.lambda.model.InvokeResponse;
@@ -23,7 +27,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.TimeoutException;
 
 /**
  * Routing tests for {@link LambdaProxyMiddleware}.
@@ -62,20 +65,47 @@ public class LambdaProxyMiddlewareTest {
                         .errorMessage("private-credential").build())
                 .message("private-credential")
                 .build();
-        assertSafeFailure(error, "LambdaException", "AccessDeniedException", "403");
+        assertSafeFailure(CompletableFuture.failedFuture(error), "LambdaException", "AccessDeniedException", "403");
     }
 
     @Test
     void logsTimeoutInsteadOfCompletionWrapper() {
-        assertSafeFailure(new CompletionException(new TimeoutException("private-credential")), "TimeoutException");
+        var timeout = ApiCallTimeoutException.create(1000);
+        assertSafeFailure(CompletableFuture.failedFuture(new CompletionException(timeout)), "ApiCallTimeoutException");
     }
 
-    private static void assertSafeFailure(Throwable failure, String... expected) {
+    @Test
+    void reportsFunctionErrorBeforeParsingThePayload() {
+        var response = InvokeResponse.builder().statusCode(200).functionError("Unhandled")
+                .payload(SdkBytes.fromUtf8String("{\"errorMessage\":\"private-credential\"}")).build();
+        assertSafeFailure(CompletableFuture.completedFuture(response), "Unhandled");
+    }
+
+    @Test
+    void rejectsMalformedAndIncompleteResponsesWithoutLoggingThePayload() {
+        for (String body : new String[]{"\"private-credential\"", "{\"body\":\"private-credential\"}", "null"}) {
+            var response = InvokeResponse.builder().statusCode(200).payload(SdkBytes.fromUtf8String(body)).build();
+            assertSafeFailure(CompletableFuture.completedFuture(response), "Invalid Lambda response");
+        }
+    }
+
+    @Test
+    void passesThroughValidBackendResponse() {
+        var response = InvokeResponse.builder().statusCode(200)
+                .payload(SdkBytes.fromUtf8String("{\"statusCode\":201,\"body\":\"created\"}")).build();
+        var exchange = invoke(CompletableFuture.completedFuture(response));
+        var result = exchange.getFinalizedResponse(false);
+        Assertions.assertEquals(201, result.getStatusCode());
+        Assertions.assertEquals("created", result.getBody());
+        Assertions.assertEquals(Boolean.FALSE, result.getIsBase64Encoded());
+    }
+
+    private static LightLambdaExchange invoke(CompletableFuture<InvokeResponse> invocation) {
         var client = new LambdaAsyncClient() {
             @Override
             public CompletableFuture<InvokeResponse> invoke(InvokeRequest request) {
                 Assertions.assertTrue(request.payload().asUtf8String().contains("private-credential"));
-                return CompletableFuture.failedFuture(failure);
+                return invocation;
             }
 
             @Override
@@ -84,20 +114,32 @@ public class LambdaProxyMiddlewareTest {
             @Override
             public void close() { }
         };
-        var config = LambdaProxyConfig.load("lambda-proxy");
+        var config = LambdaProxyConfig.load();
         var middleware = new LambdaProxyMiddleware(config, client);
-        var exchange = exchangeFor("/v1/pets", "GET");
+        var chain = new Chain();
+        chain.addChainable(middleware);
+        chain.setFinalized(true);
+        var exchange = new LightLambdaExchange(new LambdaContext("privacy"), chain);
+        exchange.setInitialRequest(TestUtils.createTestRequestEvent().withPath("/v1/pets").withHttpMethod("GET"));
         exchange.getRequest().getHeaders().put("Authorization", "Bearer private-credential");
+        exchange.executeChain();
+        return exchange;
+    }
+
+    private static void assertSafeFailure(CompletableFuture<InvokeResponse> invocation, String... expected) {
         var logger = (Logger) LoggerFactory.getLogger(LambdaProxyMiddleware.class);
+        var chainLogger = (Logger) LoggerFactory.getLogger(ChainExecutor.class);
         var previous = logger.getLevel();
         var events = new ListAppender<ILoggingEvent>();
         events.start();
         logger.addAppender(events);
+        chainLogger.addAppender(events);
         logger.setLevel(Level.TRACE);
         try {
-            var status = middleware.execute(exchange);
-            Assertions.assertEquals(LambdaProxyMiddleware.FAILED_TO_INVOKE_LAMBDA, status.getCode());
-            Assertions.assertFalse(status.toString().contains("private-credential"));
+            var response = invoke(invocation).getFinalizedResponse(false);
+            Assertions.assertTrue(response.getBody().contains(LambdaProxyMiddleware.FAILED_TO_INVOKE_LAMBDA));
+            Assertions.assertFalse(response.getBody().contains("private-credential"));
+            Assertions.assertFalse(response.getBody().contains("ERR14004"));
             for (var event : events.list) {
                 Assertions.assertFalse(event.getFormattedMessage().contains("private-credential"));
                 Assertions.assertNull(event.getThrowableProxy());
@@ -109,6 +151,7 @@ public class LambdaProxyMiddlewareTest {
             Assertions.assertFalse(errors.stream().anyMatch(message -> message.contains("CompletionException")));
         } finally {
             logger.detachAppender(events);
+            chainLogger.detachAppender(events);
             logger.setLevel(previous);
             events.stop();
         }
