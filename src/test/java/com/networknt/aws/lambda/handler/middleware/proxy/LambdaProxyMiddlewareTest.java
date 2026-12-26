@@ -1,5 +1,9 @@
 package com.networknt.aws.lambda.handler.middleware.proxy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.networknt.aws.lambda.InvocationResponse;
 import com.networknt.aws.lambda.LambdaContext;
@@ -8,9 +12,18 @@ import com.networknt.aws.lambda.TestUtils;
 import com.networknt.status.Status;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.services.lambda.LambdaAsyncClient;
+import software.amazon.awssdk.services.lambda.model.InvokeRequest;
+import software.amazon.awssdk.services.lambda.model.InvokeResponse;
+import software.amazon.awssdk.services.lambda.model.LambdaException;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Routing tests for {@link LambdaProxyMiddleware}.
@@ -39,6 +52,66 @@ public class LambdaProxyMiddlewareTest {
         final var exchange = new LightLambdaExchange(lambdaContext, null);
         exchange.setInitialRequest(requestEvent);
         return exchange;
+    }
+
+    @Test
+    void logsAwsCodeAndStatusWithoutRequestData() {
+        var error = LambdaException.builder()
+                .statusCode(403)
+                .awsErrorDetails(AwsErrorDetails.builder().errorCode("AccessDeniedException")
+                        .errorMessage("private-credential").build())
+                .message("private-credential")
+                .build();
+        assertSafeFailure(error, "LambdaException", "AccessDeniedException", "403");
+    }
+
+    @Test
+    void logsTimeoutInsteadOfCompletionWrapper() {
+        assertSafeFailure(new CompletionException(new TimeoutException("private-credential")), "TimeoutException");
+    }
+
+    private static void assertSafeFailure(Throwable failure, String... expected) {
+        var client = new LambdaAsyncClient() {
+            @Override
+            public CompletableFuture<InvokeResponse> invoke(InvokeRequest request) {
+                Assertions.assertTrue(request.payload().asUtf8String().contains("private-credential"));
+                return CompletableFuture.failedFuture(failure);
+            }
+
+            @Override
+            public String serviceName() { return "lambda"; }
+
+            @Override
+            public void close() { }
+        };
+        var config = LambdaProxyConfig.load("lambda-proxy");
+        var middleware = new LambdaProxyMiddleware(config, client);
+        var exchange = exchangeFor("/v1/pets", "GET");
+        exchange.getRequest().getHeaders().put("Authorization", "Bearer private-credential");
+        var logger = (Logger) LoggerFactory.getLogger(LambdaProxyMiddleware.class);
+        var previous = logger.getLevel();
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        logger.setLevel(Level.TRACE);
+        try {
+            var status = middleware.execute(exchange);
+            Assertions.assertEquals(LambdaProxyMiddleware.FAILED_TO_INVOKE_LAMBDA, status.getCode());
+            Assertions.assertFalse(status.toString().contains("private-credential"));
+            for (var event : events.list) {
+                Assertions.assertFalse(event.getFormattedMessage().contains("private-credential"));
+                Assertions.assertNull(event.getThrowableProxy());
+            }
+            var errors = events.list.stream().filter(event -> event.getLevel() == Level.ERROR)
+                    .map(ILoggingEvent::getFormattedMessage).toList();
+            Assertions.assertTrue(errors.stream().anyMatch(message -> message.contains("PetsGetFunction")
+                    && java.util.Arrays.stream(expected).allMatch(message::contains)), errors::toString);
+            Assertions.assertFalse(errors.stream().anyMatch(message -> message.contains("CompletionException")));
+        } finally {
+            logger.detachAppender(events);
+            logger.setLevel(previous);
+            events.stop();
+        }
     }
 
     @Test

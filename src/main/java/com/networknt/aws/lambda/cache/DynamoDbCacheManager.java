@@ -61,7 +61,7 @@ public class DynamoDbCacheManager implements CacheManager {
         String applicationId = cacheName.split(":")[0];
         String tableName = cacheName.split(":")[1];
 
-        LOG.debug("Updating table entry of applicationId: {}, table name: {}, attribute key: {} and value: {}", applicationId, tableName, key, value);
+        LOG.debug("Updating table entry of applicationId: {}, table name: {}, attribute key: {}", applicationId, tableName, key);
 
         Map<String, AttributeValue> itemKey = new HashMap<>();
         itemKey.put(HASH_ID_KEY, AttributeValue.builder().s(applicationId).build());
