@@ -138,7 +138,7 @@ public class Handler {
      * Add a PathChain (having a non-null path) to the handler data structures.
      */
     private static void addPathChain(PathChain pathChain) {
-        var method = pathChain.getMethod();
+        var method = pathChain.getMethod().toLowerCase(Locale.ROOT);
         // Use a random integer as the id for a given path.
         int randInt = new Random().nextInt();
 
@@ -269,17 +269,22 @@ public class Handler {
         var requestPath = apiGatewayProxyRequestEvent.getPath();
         var requestMethod = apiGatewayProxyRequestEvent.getHttpMethod();
         // Get the matcher corresponding to the current request type.
-        var pathTemplateMatcher = methodToMatcherMap.get(requestMethod.toLowerCase());
+        var pathTemplateMatcher = methodToMatcherMap.get(requestMethod.toLowerCase(Locale.ROOT));
         if (pathTemplateMatcher != null) {
             // Match the current request path to the configured paths.
             var result = pathTemplateMatcher.match(requestPath);
             if (result != null) {
-                // inject the path and query parameters into the request.
-                for (var entry : result.getParameters().entrySet()) {
-                    // the values shouldn't be added to query param. but this is left as it was to keep backward compatability
-                    apiGatewayProxyRequestEvent.getQueryStringParameters().put(entry.getKey(), entry.getValue());
-                    // put values in path param map
-                    apiGatewayProxyRequestEvent.getPathParameters().put(entry.getKey(), entry.getValue());
+                var parameters = result.getParameters();
+                if (!parameters.isEmpty()) {
+                    // API Gateway can omit either map. Keep exposing route variables as query parameters for compatibility.
+                    if (apiGatewayProxyRequestEvent.getQueryStringParameters() == null) {
+                        apiGatewayProxyRequestEvent.setQueryStringParameters(new HashMap<>());
+                    }
+                    if (apiGatewayProxyRequestEvent.getPathParameters() == null) {
+                        apiGatewayProxyRequestEvent.setPathParameters(new HashMap<>());
+                    }
+                    apiGatewayProxyRequestEvent.getQueryStringParameters().putAll(parameters);
+                    apiGatewayProxyRequestEvent.getPathParameters().putAll(parameters);
                 }
                 var id = result.getValue();
                 return handlerListById.get(id);
