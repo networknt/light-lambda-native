@@ -62,6 +62,11 @@ public class AuditMiddleware implements MiddlewareHandler {
     }
 
     @Override
+    public Phase phase() {
+        return Phase.AUDIT;
+    }
+
+    @Override
     public Status execute(LightLambdaExchange exchange) {
         LOG.debug("AuditMiddleware.execute starts.");
         // as there is no way to write a separate audit log file in Lambda, we will skip this handler.

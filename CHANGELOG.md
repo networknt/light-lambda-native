@@ -6,8 +6,18 @@
 
 Check `handler.yml` and sourced endpoints before upgrading. HTTP methods now match regardless of case, so a route configured with `GET` can take over requests that previously used the default chain. If the same path appears under both `GET` and `get`, **startup fails when the later path lacks a leading slash**. When the later path starts with `/`, startup logs a warning and keeps the first chain. Consolidate duplicates and keep all required handlers in the surviving chain. See [#201](https://github.com/networknt/light-lambda-native/issues/201).
 
+### Upgrade warning for transformer rules
+
+Before upgrading, search production logs for exceptions from `RequestTransformerMiddleware` and `ResponseTransformerMiddleware`. Fix any failing rules. A thrown rule exception now returns HTTP 500 even if the backend has already returned a successful response.
+
 ### Fixed
 
+- Transformers apply changes in rule order, continue after nonmatching rules and stop on validation errors.
+- Header updates handle missing headers and replace names regardless of case.
+- Direct replies skip the backend while preserving audit and response handling. Custom response handlers can opt in by returning `Phase.RESPONSE` from `LambdaHandler.phase()`.
+- Response rules now receive response headers. See [#210](https://github.com/networknt/light-lambda-native/issues/210).
+- Unified security recognizes Basic authentication and header rules match header names under Turkish locales. See [#209](https://github.com/networknt/light-lambda-native/issues/209).
+- Transformers skip missing or empty rule lists when an endpoint defines only request or only response rules. See [#211](https://github.com/networknt/light-lambda-native/issues/211).
 - Routes with path variables no longer throw a `NullPointerException` when API Gateway omits the query string or path parameter map.
 - HTTP method lookups use locale-independent case conversion, so `OPTIONS` matches OpenAPI operations and transformation rules under Turkish locales. See [#204](https://github.com/networknt/light-lambda-native/issues/204).
 

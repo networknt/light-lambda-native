@@ -1,0 +1,158 @@
+package com.networknt.aws.lambda.middleware.transformer;
+
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
+import com.networknt.aws.lambda.LambdaContext;
+import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.LambdaHandler;
+import com.networknt.aws.lambda.handler.middleware.audit.AuditMiddleware;
+import com.networknt.aws.lambda.handler.middleware.cors.ResponseCorsMiddleware;
+import com.networknt.aws.lambda.handler.middleware.header.ResponseHeaderMiddleware;
+import com.networknt.aws.lambda.handler.chain.Chain;
+import com.networknt.aws.lambda.handler.middleware.transformer.RequestTransformerMiddleware;
+import com.networknt.aws.lambda.handler.middleware.transformer.ResponseTransformerMiddleware;
+import com.networknt.status.Status;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TransformerChainTest {
+    private boolean reachedNext;
+    private boolean audited;
+
+    private LightLambdaExchange run(boolean response, String body) {
+        return run(response, body, "POST");
+    }
+
+    private LightLambdaExchange run(boolean response, String body, String method) {
+        var chain = new Chain();
+        chain.addChainable(response ? new ResponseTransformerMiddleware("reqtrans_test")
+                : new RequestTransformerMiddleware("reqtrans_test"));
+        if ("reply".equals(body)) {
+            chain.addChainable(new AuditMiddleware() {
+                @Override
+                public boolean isEnabled() { return true; }
+
+                @Override
+                public Status execute(LightLambdaExchange exchange) {
+                    audited = exchange.isRequestInProgress();
+                    return super.execute(exchange);
+                }
+            });
+        }
+        chain.addChainable(new LambdaHandler() {
+            public boolean isEnabled() { return true; }
+
+            public Status execute(LightLambdaExchange exchange) {
+                reachedNext = true;
+                if (!response) {
+                    var request = exchange.getFinalizedRequest(false);
+                    exchange.setInitialResponse(new APIGatewayProxyResponseEvent().withStatusCode(200)
+                            .withBody(request.getBody()).withHeaders(request.getHeaders()));
+                }
+                return successMiddlewareStatus();
+            }
+        });
+        if ("reply".equals(body)) {
+            chain.addChainable(new ResponseHeaderMiddleware());
+            chain.addChainable(new ResponseCorsMiddleware());
+        }
+        chain.setFinalized(true);
+        var exchange = new LightLambdaExchange(new LambdaContext("sequence"), chain);
+        var event = new APIGatewayProxyRequestEvent().withHttpMethod(method)
+                .withPath("/v1/pets/sequence").withBody(body);
+        if ("existing".equals(body)) {
+            event.setHeaders(Map.of("Old", "obsolete", "fIrSt", "stale", "Source", "request"));
+        }
+        if ("reply".equals(body)) {
+            event.setHeaders(Map.of("Origin", "https://example.com"));
+        }
+        exchange.setInitialRequest(event);
+        if (response) {
+            exchange.getFinalizedRequest(false);
+            var backend = new APIGatewayProxyResponseEvent().withStatusCode(200).withBody(body);
+            if ("existing".equals(body)) {
+                backend.setHeaders(Map.of("Old", "obsolete", "fIrSt", "stale", "Source", "response"));
+            }
+            exchange.setInitialResponse(backend);
+        }
+        exchange.executeChain();
+        return exchange;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void successiveRulesSeeUpdatedBodyAndInitiallyAbsentHeaders(boolean response) {
+        var exchange = run(response, "original");
+        assertTrue(reachedNext);
+        var result = exchange.getFinalizedResponse(false);
+        assertEquals("changed-one", result.getBody());
+        assertEquals(Map.of("First", "one"), result.getHeaders());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void removesHeadersIgnoringCaseAndUsesTheCorrectHeaderSource(boolean response) {
+        var result = run(response, "existing").getFinalizedResponse(false);
+        String source = response ? "response" : "request";
+        assertEquals(Map.of("Source", source, "First", source), result.getHeaders());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void removalAloneLeavesAbsentHeadersUnset(boolean response) {
+        var result = run(response, "remove").getFinalizedResponse(false);
+        assertEquals(200, result.getStatusCode());
+        assertNull(result.getHeaders());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void firstValidationErrorStopsProcessing(boolean response) {
+        var exchange = run(response, "reject");
+        assertFalse(reachedNext);
+        assertTrue(exchange.hasFailedState());
+        var result = exchange.getFinalizedResponse(false);
+        assertEquals(401, result.getStatusCode());
+        assertTrue(result.getBody().contains("ERR10001"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void nonMatchingRuleDoesNotSkipLaterValidation(boolean response) {
+        // The first PUT rule matches only /v1/pets. The second matches /v1/pets/sequence.
+        var exchange = run(response, "reject", "PUT");
+        assertFalse(reachedNext);
+        assertEquals(401, exchange.getFinalizedResponse(false).getStatusCode());
+    }
+
+    @Test
+    void directResponseSkipsBackendWithoutFailing() {
+        var exchange = run(false, "reply");
+        assertFalse(reachedNext);
+        assertFalse(exchange.hasFailedState());
+        var result = exchange.getFinalizedResponse(false);
+        assertEquals(202, result.getStatusCode());
+        assertEquals("accepted", result.getBody());
+        assertTrue(audited);
+        assertTrue(exchange.isRequestComplete());
+        assertEquals("value3", result.getHeaders().get("key3"));
+        assertEquals("https://example.com", result.getHeaders().get("Access-Control-Allow-Origin"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void ruleExceptionStopsChainAndReturnsGenericError(boolean response) {
+        var exchange = run(response, "throw");
+        assertFalse(reachedNext);
+        assertTrue(exchange.hasFailedState());
+        var result = exchange.getFinalizedResponse(false);
+        assertEquals(500, result.getStatusCode());
+        assertTrue(result.getBody().contains("ERR14004"));
+        assertFalse(result.getBody().contains("internal rule details"));
+    }
+}
