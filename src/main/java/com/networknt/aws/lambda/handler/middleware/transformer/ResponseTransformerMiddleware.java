@@ -105,18 +105,13 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
 
                     // get the rules (maybe multiple) based on the endpoint.
                     Map<String, List> serviceEntryRules = (Map<String, List>) endpointRules.get(serviceEntry);
-                    if (serviceEntryRules == null) {
-                        if (LOG.isDebugEnabled())
-                            LOG.debug("serviceEntryRules iS NULL");
-                        // if there is no endpoint rules, we will not do any transformation.
+                    List<String> responseTransformRules = serviceEntryRules == null ? null : serviceEntryRules.get(RESPONSE_TRANSFORM);
+                    LOG.debug("Response transformation rules: {}", responseTransformRules);
+                    if (responseTransformRules == null || responseTransformRules.isEmpty()) {
                         return successMiddlewareStatus();
-                    } else {
-                        if (LOG.isDebugEnabled())
-                            LOG.debug("serviceEntryRules: {}", serviceEntryRules.get(RESPONSE_TRANSFORM).size());
                     }
 
                     boolean finalResult = true;
-                    List<String> responseTransformRules = serviceEntryRules.get(RESPONSE_TRANSFORM);
                     Map<String, Object> result = null;
                     // iterate the rules and execute them in sequence. Break only if one rule is successful.
                     for(String ruleId: responseTransformRules) {
