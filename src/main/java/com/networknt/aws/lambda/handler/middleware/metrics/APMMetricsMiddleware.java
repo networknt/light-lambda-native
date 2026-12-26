@@ -2,7 +2,6 @@ package com.networknt.aws.lambda.handler.middleware.metrics;
 
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.app.LambdaApp;
-import com.networknt.config.JsonMapper;
 import com.networknt.metrics.APMAgentReporter;
 import com.networknt.metrics.TimeSeriesDbSender;
 import com.networknt.status.Status;
@@ -36,31 +35,31 @@ public class APMMetricsMiddleware extends AbstractMetricsMiddleware {
         LOG.info("ApmMetricsMiddleware is constructed!");
     }
 
+    protected void startReporter(String appId) {
+        try {
+            TimeSeriesDbSender sender =
+                    new APMEPAgentSender(config.getServerProtocol(), config.getServerHost(), config.getServerPort(), config.getServerPath(), appId, config.getProductName());
+            APMAgentReporter reporter = APMAgentReporter
+                    .forRegistry(registry)
+                    .convertRatesTo(TimeUnit.SECONDS)
+                    .convertDurationsTo(TimeUnit.MILLISECONDS)
+                    .filter(MetricFilter.ALL)
+                    .build(sender);
+            reporter.start(config.getReportInMinutes(), TimeUnit.MINUTES);
+            LOG.info("apmmetrics is enabled and reporter is started");
+        } catch (MalformedURLException e) {
+            LOG.error("apmmetrics has failed to initialize APMEPAgentSender", e);
+        }
+    }
+
     @Override
     public Status execute(LightLambdaExchange exchange) {
 
         if (firstTime.compareAndExchange(true, false)) {
             String appId = exchange.getAttachment(LambdaApp.APP_ID);
             commonTags.put("api", appId);
-            if (LOG.isDebugEnabled()) {
-                LOG.debug(commonTags.toString());
-            }
 
-            try {
-                TimeSeriesDbSender sender =
-                        new APMEPAgentSender(config.getServerProtocol(), config.getServerHost(), config.getServerPort(), config.getServerPath(), appId, config.getProductName());
-                APMAgentReporter reporter = APMAgentReporter
-                        .forRegistry(registry)
-                        .convertRatesTo(TimeUnit.SECONDS)
-                        .convertDurationsTo(TimeUnit.MILLISECONDS)
-                        .filter(MetricFilter.ALL)
-                        .build(sender);
-                reporter.start(config.getReportInMinutes(), TimeUnit.MINUTES);
-
-                LOG.info("apmmetrics is enabled and reporter is started");
-            } catch (MalformedURLException e) {
-                LOG.error("apmmetrics has failed to initialize APMEPAgentSender", e);
-            }
+            startReporter(appId);
         }
 
         if (exchange.isRequestInProgress()) {
@@ -69,12 +68,10 @@ public class APMMetricsMiddleware extends AbstractMetricsMiddleware {
 
         exchange.addResponseCompleteListener(finalExchange -> {
             Map<String, Object> auditInfo = (Map<String, Object>) finalExchange.getAttachment(AUDIT_ATTACHMENT_KEY);
-            LOG.trace("auditInfo = {}", auditInfo);
             if (auditInfo != null && !auditInfo.isEmpty()) {
                 Map<String, String> tags = new HashMap<>();
                 tags.put("endpoint", (String) auditInfo.get(Constants.ENDPOINT_STRING));
                 String clientId = auditInfo.get(Constants.CLIENT_ID_STRING) != null ? (String) auditInfo.get(Constants.CLIENT_ID_STRING) : "unknown";
-                LOG.trace("clientId = {}", clientId);
                 tags.put("clientId", clientId);
                 // scope client id will only be available if two token is used. For example, authorization code flow.
                 if (config.isSendScopeClientId()) {
@@ -92,11 +89,9 @@ public class APMMetricsMiddleware extends AbstractMetricsMiddleware {
                             Matcher matcher = pattern.matcher(issuer);
                             if (matcher.find()) {
                                 String iss = matcher.group(1);
-                                LOG.trace("Extracted issuer {} from Original issuer {] is sent.", iss, issuer);
                                 tags.put("issuer", iss != null ? iss : "unknown");
                             }
                         } else {
-                            LOG.trace("Original issuer {} is sent.", issuer);
                             tags.put("issuer", issuer);
                         }
                     }
@@ -106,8 +101,7 @@ public class APMMetricsMiddleware extends AbstractMetricsMiddleware {
                 metricName = metricName.tagged(tags);
                 long time = Clock.defaultClock().getTick() - startTime;
                 registry.getOrAdd(metricName, MetricRegistry.MetricBuilder.TIMERS).update(time, TimeUnit.NANOSECONDS);
-                if (LOG.isTraceEnabled())
-                    LOG.trace("metricName = {} commonTags = {} tags = {}", metricName, JsonMapper.toJson(commonTags), JsonMapper.toJson(tags));
+                LOG.trace("Recorded response time metric");
                 incCounterForStatusCode(finalExchange.getFinalizedResponse(true).getStatusCode(), commonTags, tags);
             } else {
                 // when we reach here, it will be in light-gateway so no specification is loaded on the server and also the security verification is failed.

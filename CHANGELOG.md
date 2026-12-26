@@ -36,9 +36,13 @@ Before upgrading, search production logs for exceptions from `RequestTransformer
 
 ### Upgrade warning for credential exposure
 
-Earlier versions could log tokens, API keys and client secrets. The bundled `logback.xml` enabled trace logging by default. If you used that configuration, restrict access to affected logs or delete them in line with your retention policy. Rotate any exposed long-lived credentials. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
+Earlier versions could log tokens, API keys and client secrets. The bundled `logback.xml` enabled trace logging by default. If you used that configuration or enabled debug or trace logging for `com.networknt` in a custom configuration, restrict access to affected logs or delete them in line with your retention policy. Rotate any exposed long-lived credentials. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
 
 ### Fixed
+
+- Metrics diagnostics omit audit maps and tag values. Lambda client failures log the exception types in the cause chain without their messages.
+
+- Lambda proxy calls now return HTTP 502 with `ERR10086` for invocation failures, function errors and invalid backend responses, including a missing status code. Unknown routes retain HTTP 400. Logs identify the function and include the AWS request ID for function errors when available. See [#240](https://github.com/networknt/light-lambda-native/issues/240).
 
 - Lambda invocation failures log the underlying exception type and, for AWS service errors, the error code and HTTP status. DynamoDB cache updates omit cached values. See [#237](https://github.com/networknt/light-lambda-native/issues/237).
 - A scope token with an unknown signing key now returns `ERR10003` (invalid scope token) instead of `ERR10000` (invalid authorization token). See [#234](https://github.com/networknt/light-lambda-native/issues/234).
