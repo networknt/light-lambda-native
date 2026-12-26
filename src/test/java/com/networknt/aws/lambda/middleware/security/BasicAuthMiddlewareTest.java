@@ -6,6 +6,7 @@ import com.networknt.aws.lambda.InvocationResponse;
 import com.networknt.aws.lambda.LambdaContext;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.TestUtils;
+import com.networknt.aws.lambda.handler.Handler;
 import com.networknt.aws.lambda.handler.middleware.security.ApiKeyMiddleware;
 import com.networknt.aws.lambda.handler.middleware.security.BasicAuthMiddleware;
 import com.networknt.aws.lambda.handler.middleware.specification.OpenApiMiddleware;
@@ -19,6 +20,7 @@ import com.networknt.utility.MapUtil;
 import org.apache.commons.codec.binary.Base64;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.util.DefaultLocale;
 import org.junit.jupiter.api.util.SetSystemProperty;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -136,6 +138,26 @@ public class BasicAuthMiddlewareTest {
             Status status = middleware.handleBasicAuth(exchangeFor("ignored"), "/v2/pet", header);
             Assertions.assertEquals("ERR12003", status.getCode());
             Assertions.assertEquals(401, status.getStatusCode());
+        }
+    }
+
+    @Test
+    @DefaultLocale("tr-TR")
+    void unifiedBasicAuthIgnoresDefaultLocale() {
+        var middleware = new UnifiedSecurityMiddleware("unified-security-review");
+        var handlers = Handler.getHandlers();
+        var previous = handlers.put("basic", new BasicAuthMiddleware("basic-auth"));
+        try {
+            var valid = exchangeFor("Basic " + encodeCredentials("user2", "password"));
+            Assertions.assertEquals(200, middleware.execute(valid).getStatusCode());
+            var invalid = exchangeFor("Basic " + encodeCredentials("user2", "wrong"));
+            Assertions.assertEquals("ERR10047", middleware.execute(invalid).getCode());
+        } finally {
+            if (previous == null) {
+                handlers.remove("basic");
+            } else {
+                handlers.put("basic", previous);
+            }
         }
     }
 

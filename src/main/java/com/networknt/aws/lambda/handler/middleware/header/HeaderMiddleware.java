@@ -34,21 +34,21 @@ public abstract class HeaderMiddleware implements MiddlewareHandler {
         // convert the list to lower case.
         Set<String> lowercaseSet = new HashSet<>();
         for(String s: removeList) {
-            lowercaseSet.add(s.toLowerCase());
+            lowercaseSet.add(s.toLowerCase(Locale.ROOT));
         }
         // remove headers with keys in removeList
-        headers.entrySet().removeIf(entry -> lowercaseSet.contains(entry.getKey().toLowerCase()));
+        headers.entrySet().removeIf(entry -> lowercaseSet.contains(entry.getKey().toLowerCase(Locale.ROOT)));
     }
 
     public void updateHeaders(Map<String, String> updateMap, Map<String, String> headers) {
         // convert update map key to lowercase
         Map<String, Object> lowercaseUpdateMap = new HashMap<>();
         for (Map.Entry<String, String> entry : updateMap.entrySet()) {
-            lowercaseUpdateMap.put(entry.getKey().toLowerCase(), entry.getValue());
+            lowercaseUpdateMap.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
         }
         // Iterate over the original header map and update values where keys match case-insensitively
         for (Map.Entry<String, String> entry : headers.entrySet()) {
-            String lowercaseKey = entry.getKey().toLowerCase();
+            String lowercaseKey = entry.getKey().toLowerCase(Locale.ROOT);
             if (lowercaseUpdateMap.containsKey(lowercaseKey)) {
                 headers.put(entry.getKey(), (String)lowercaseUpdateMap.get(lowercaseKey));
             }
@@ -56,11 +56,11 @@ public abstract class HeaderMiddleware implements MiddlewareHandler {
         // convert the headers map to lowercase
         Map<String, String> lowercaseHeaders = new HashMap<>();
         for (Map.Entry<String, String> entry : headers.entrySet()) {
-            lowercaseHeaders.put(entry.getKey().toLowerCase(), entry.getValue());
+            lowercaseHeaders.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
         }
         // Iterate over the update map and add new entries to the header map
         for (Map.Entry<String, String> entry : updateMap.entrySet()) {
-            String lowercaseKey = entry.getKey().toLowerCase();
+            String lowercaseKey = entry.getKey().toLowerCase(Locale.ROOT);
             if (!lowercaseHeaders.containsKey(lowercaseKey)) {
                 headers.put(entry.getKey(), (String)entry.getValue());
             }
