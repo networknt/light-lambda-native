@@ -34,7 +34,7 @@ public class ChainExecutor {
                 LOG.error("Exception in handler: {}", handler.getClass().getName(), e);
                 addChainableResult(new Status(MIDDLEWARE_UNHANDLED_EXCEPTION));
             }
-            if (exchange.hasFailedState()) {
+            if (exchange.hasFailedState() || exchange.isChainStopped()) {
                 break;
             }
         }

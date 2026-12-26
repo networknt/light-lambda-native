@@ -8,6 +8,9 @@ Check `handler.yml` and sourced endpoints before upgrading. HTTP methods now mat
 
 ### Fixed
 
+- Transformers apply changes in rule order and handle missing headers. Validation errors and direct replies stop processing. A rule exception now returns HTTP 500, including when a backend response is already available.
+- Unified security recognizes Basic authentication and header rules match header names under Turkish locales. See [#209](https://github.com/networknt/light-lambda-native/issues/209).
+- Transformers skip missing or empty rule lists when an endpoint defines only request or only response rules. See [#211](https://github.com/networknt/light-lambda-native/issues/211).
 - Routes with path variables no longer throw a `NullPointerException` when API Gateway omits the query string or path parameter map.
 - HTTP method lookups use locale-independent case conversion, so `OPTIONS` matches OpenAPI operations and transformation rules under Turkish locales. See [#204](https://github.com/networknt/light-lambda-native/issues/204).
 

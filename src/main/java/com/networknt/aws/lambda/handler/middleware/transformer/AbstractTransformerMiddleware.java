@@ -1,10 +1,17 @@
 package com.networknt.aws.lambda.handler.middleware.transformer;
 
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
+import com.networknt.config.JsonMapper;
+import com.networknt.rule.RuleExecutor;
+import com.networknt.status.Status;
+import com.networknt.utility.ConfigUtils;
+import com.networknt.utility.MapUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public abstract class AbstractTransformerMiddleware implements MiddlewareHandler {
@@ -24,4 +31,39 @@ public abstract class AbstractTransformerMiddleware implements MiddlewareHandler
         return convertedMap;
     }
 
+    protected static List<String> rulesFor(RuleExecutor executor, String method, String path, String phase) {
+        Map<String, Object> endpoints = executor.getEndpointRules();
+        if (endpoints == null) {
+            LOG.error("RuleExecutor endpoint rules are null");
+            return List.of();
+        }
+        String key = ConfigUtils.findServiceEntry(method.toLowerCase(Locale.ROOT), path, endpoints);
+        Map<String, List<String>> rules = (Map<String, List<String>>) endpoints.get(key);
+        List<String> ids = rules == null ? null : rules.get(phase);
+        return ids == null ? List.of() : ids;
+    }
+
+    protected static Status validationError(Map<String, Object> result) {
+        Status status = JsonMapper.fromJson((String) result.get("errorMessage"), Status.class);
+        if (status == null || !status.getSeverity().startsWith("ERR") || !status.getCode().startsWith("ERR")) {
+            throw new IllegalArgumentException("Expected an error status from validation rule");
+        }
+        return status;
+    }
+
+    protected static Map<String, String> applyHeaders(Map<String, String> headers, Map<String, Object> changes) {
+        List<String> remove = (List<String>) changes.get("remove");
+        Map<String, String> update = (Map<String, String>) changes.get("update");
+        if (headers == null && (update == null || update.isEmpty())) {
+            return null;
+        }
+        Map<String, String> updated = headers == null ? new HashMap<>() : new HashMap<>(headers);
+        if (remove != null) {
+            remove.forEach(name -> MapUtil.delValueIgnoreCase(updated, name));
+        }
+        if (update != null) {
+            updated.putAll(update);
+        }
+        return updated;
+    }
 }
