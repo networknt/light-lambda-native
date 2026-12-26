@@ -12,12 +12,17 @@ Before upgrading, search production logs for `Exception in handler:` and fix any
 
 Custom response handlers must return `Phase.RESPONSE` from `LambdaHandler.phase()` to run after a direct reply, including a successful CORS preflight. The default request phase is skipped.
 
+Rate limiter initialization now fails at startup if a configured resolver cannot be constructed. Use a resolver implementing the Lambda `KeyResolver` interface. The standard address, client and user defaults select the corresponding Lambda implementations.
+
 ### Upgrade warning for transformer rules
 
 Before upgrading, search production logs for exceptions from `RequestTransformerMiddleware` and `ResponseTransformerMiddleware`. Fix any failing rules. A thrown rule exception now returns HTTP 500 even if the backend has already returned a successful response.
 
 ### Fixed
 
+- Routed responses skip the remaining request handlers and Lambda proxy while retaining response processing.
+- Missing request headers are initialized to an empty, mutable map. The Akamai rate limiter reads the client address from the request.
+- JWT and SWT verification skips absent pass-through claims and no longer takes fixed-length token substrings for logging.
 - Security handlers treat absent request headers as missing credentials. Unified security returns `ERR10002` when a protected route requires an authorization token.
 - Successful CORS preflight replies skip the backend and still run audit and response handlers.
 - Transformers apply changes in rule order, continue after nonmatching rules and stop on validation errors.

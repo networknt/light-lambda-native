@@ -138,7 +138,9 @@ public final class LightLambdaExchange {
             throw LambdaExchangeStateException
                     .invalidStateException(this.state, INITIAL_STATE);
 
-
+        if (request.getHeaders() == null) {
+            request.setHeaders(new HashMap<>());
+        }
         this.request = request;
         this.state |= FLAG_REQUEST_SET;
     }

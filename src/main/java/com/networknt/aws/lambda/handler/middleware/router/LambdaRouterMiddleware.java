@@ -81,7 +81,7 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                 LOG.debug("Request path: {} -- Request method: {} -- Start time: {}", originalPath, method,
                         System.currentTimeMillis());
                 // lookup the host from the serviceId
-                String host = cluster.serviceToUrl(protocol, serviceId, null, null);
+                String host = resolveHost(serviceId);
                 if (host == null) {
                     LOG.error("No host is found serviceId: {}", serviceId);
                     return new Status(FAILED_TO_INVOKE_SERVICE, serviceId);
@@ -122,7 +122,7 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                         }
                         if (LOG.isTraceEnabled())
                             LOG.trace("Response: {}", JsonMapper.toJson(res));
-                        exchange.setInitialResponse(res);
+                        exchange.setDirectResponse(res);
                     } catch (Exception e) {
                         LOG.error("Exception:", e);
                         return new Status(FAILED_TO_INVOKE_SERVICE, host + targetPath);
@@ -152,7 +152,7 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                         }
                         if (LOG.isTraceEnabled())
                             LOG.trace("Response: {}", JsonMapper.toJson(res));
-                        exchange.setInitialResponse(res);
+                        exchange.setDirectResponse(res);
                     } catch (Exception e) {
                         LOG.error("Exception:", e);
                         return new Status(FAILED_TO_INVOKE_SERVICE, host + targetPath);
@@ -169,6 +169,10 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                 return new Status(EXCHANGE_HAS_FAILED_STATE, exchange.getState());
             }
         }
+    }
+
+    protected String resolveHost(String serviceId) {
+        return cluster.serviceToUrl(protocol, serviceId, null, null);
     }
 
     private Map<String, String> convertJdkHeaderToMap(final Map<String, List<String>> headers) {

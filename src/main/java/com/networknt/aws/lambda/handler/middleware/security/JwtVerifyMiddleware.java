@@ -45,6 +45,11 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
     private SecurityConfig config;
     private JwtVerifier jwtVerifier;
 
+    JwtVerifyMiddleware(SecurityConfig config, JwtVerifier verifier) {
+        this.config = config;
+        this.jwtVerifier = verifier;
+    }
+
     public JwtVerifyMiddleware() {
         config = SecurityConfig.load();
         if (config.isEnableVerifyJwt()) {
@@ -103,9 +108,6 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                 if (LOG.isDebugEnabled()) LOG.debug("JwtVerifyMiddleware.execute ends with an error.");
                 return new Status(STATUS_INVALID_AUTH_TOKEN);
             } else {
-                if (LOG.isTraceEnabled() && authorization.length() > 10)
-                    LOG.trace("Authorization header = {}", authorization.substring(0, 10));
-
                 authorization = this.getScopeToken(authorization, headerMap);
 
                 boolean ignoreExpiry = config.isIgnoreJwtExpiry();
@@ -113,7 +115,6 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                 String jwt = JwtVerifier.getTokenFromAuthorization(authorization);
 
                 if (jwt != null) {
-                    LOG.trace("parsed jwt from authorization = {}", jwt.substring(0, 10));
                     try {
                         JwtClaims claims = jwtVerifier.verifyJwt(jwt, ignoreExpiry, true, pathPrefix, reqPath, jwkServiceIds);
                         if (LOG.isTraceEnabled())
@@ -184,7 +185,9 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                                 String key = entry.getKey();
                                 String header = entry.getValue();
                                 Object value = claims.getClaimValue(key);
-                                LOG.trace("pass through header {} with value {}", header, value);
+                                if (value == null) {
+                                    continue;
+                                }
                                 headers.put(header, value.toString());
                             }
                         }
@@ -237,14 +240,12 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
         String returnToken = authorization;
         // in the gateway case, the authorization header might be a basic header for the native API or other authentication headers.
         // this will allow the Basic authentication be wrapped up with a JWT token between proxy client and proxy server for native.
-        if (returnToken != null && !returnToken.substring(0, 6).equalsIgnoreCase("Bearer")) {
+        if (returnToken != null && !returnToken.regionMatches(true, 0, "Bearer", 0, 6)) {
 
             // get the jwt token from the X-Scope-Token header in this case and allow the verification done with the secondary token.
             Optional<String> optionalScopeToken = MapUtil.getValueIgnoreCase(headerMap, SCOPE_TOKEN);
             if (optionalScopeToken.isPresent()) {
                 returnToken = optionalScopeToken.get();
-                if (LOG.isTraceEnabled() && returnToken.length() > 10)
-                    LOG.trace("The replaced authorization from X-Scope-Token header = {}", returnToken.substring(0, 10));
             }
         }
         return returnToken;
@@ -264,7 +265,6 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
      */
     protected Status hasValidSecondaryScopes(String scopeJwt, List<String> secondaryScopes, boolean ignoreExpiry, String pathPrefix, String reqPath, List<String> jwkServiceIds, Map<String, Object> auditInfo) {
         if (scopeJwt != null) {
-            if (LOG.isTraceEnabled()) LOG.trace("start verifying scope token = {}", scopeJwt.substring(0, 10));
 
             try {
                 JwtClaims scopeClaims = jwtVerifier.verifyJwt(scopeJwt, ignoreExpiry, true, pathPrefix, reqPath, jwkServiceIds);
