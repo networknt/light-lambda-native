@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -97,7 +98,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
                             }
                             if (scheme == AuthorizationScheme.BASIC) {
                                 Map<String, LambdaHandler> handlers = Handler.getHandlers();
-                                BasicAuthMiddleware handler = (BasicAuthMiddleware) handlers.get(BASIC_PREFIX.toLowerCase());
+                                BasicAuthMiddleware handler = (BasicAuthMiddleware) handlers.get(BASIC_PREFIX.toLowerCase(Locale.ROOT));
                                 if (handler == null) {
                                     LOG.error("Cannot find BasicAuthMiddleware with alias name basic.");
                                     return new Status(HANDLER_NOT_FOUND, "com.networknt.aws.lambda.handler.middleware.security.BasicAuthMiddleware@basic");

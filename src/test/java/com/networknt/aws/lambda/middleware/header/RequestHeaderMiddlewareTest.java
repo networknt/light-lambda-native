@@ -10,8 +10,34 @@ import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.header.HeaderConfig;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.util.DefaultLocale;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 class RequestHeaderMiddlewareTest {
+
+    @ParameterizedTest
+    @DefaultLocale("tr-TR")
+    @CsvSource({"X-Client-Id, x-client-id", "x-client-id, X-Client-Id"})
+    void removeHeadersIgnoresDefaultLocale(String configured, String incoming) {
+        var headers = new HashMap<>(Map.of(incoming, "remove", "Other", "keep"));
+        new RequestHeaderMiddleware("header_test").removeHeaders(List.of(configured), headers);
+        Assertions.assertEquals(Map.of("Other", "keep"), headers);
+    }
+
+    @ParameterizedTest
+    @DefaultLocale("tr-TR")
+    @CsvSource({"X-Client-Id, x-client-id", "x-client-id, X-Client-Id"})
+    void updateHeadersIgnoresDefaultLocale(String configured, String incoming) {
+        var headers = new HashMap<>(Map.of(incoming, "old"));
+        var updates = Map.of(configured, "new", "X-Request-Id", "added");
+        new RequestHeaderMiddleware("header_test").updateHeaders(updates, headers);
+        Assertions.assertEquals(Map.of(incoming, "new", "X-Request-Id", "added"), headers);
+    }
 
     @Test
     void testRequestHeaderRemoveUpdate() {
