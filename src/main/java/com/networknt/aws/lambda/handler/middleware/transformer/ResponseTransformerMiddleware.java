@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static com.networknt.aws.lambda.handler.middleware.audit.AuditMiddleware.AUDIT_ATTACHMENT_KEY;
@@ -96,9 +97,10 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
                     LOG.error("ruleExecutor.getEndpointRules() is null");
                 } else {
                     // Grab ServiceEntry from config
-                    String endpoint = ConfigUtils.toInternalKey(method.toLowerCase(), readOnlyRequest.getPath());
+                    String lookupMethod = method.toLowerCase(Locale.ROOT);
+                    String endpoint = ConfigUtils.toInternalKey(lookupMethod, requestPath);
                     LOG.debug("request endpoint: {}", endpoint);
-                    String serviceEntry = ConfigUtils.findServiceEntry(method.toLowerCase(), readOnlyRequest.getPath(), endpointRules);
+                    String serviceEntry = ConfigUtils.findServiceEntry(lookupMethod, requestPath, endpointRules);
                     LOG.debug("request serviceEntry: {}", serviceEntry);
 
                     // get the rules (maybe multiple) based on the endpoint.
