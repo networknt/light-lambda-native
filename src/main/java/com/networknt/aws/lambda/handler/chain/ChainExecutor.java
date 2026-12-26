@@ -2,6 +2,7 @@ package com.networknt.aws.lambda.handler.chain;
 
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.LambdaHandler.Phase;
+import com.networknt.aws.lambda.handler.middleware.ExceptionUtil;
 import com.networknt.status.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,25 +23,28 @@ public class ChainExecutor {
         }
 
         for (var handler : chain.getChain()) {
-            if (exchange.hasDirectResponse() && handler.phase() == Phase.REQUEST) {
-                continue;
-            }
-            if (!handler.isEnabled()) {
-                LOG.debug("Skipping disabled handler: {}", handler.getClass().getName());
-                continue;
-            }
-            Status status = null;
             try {
+                if (exchange.hasDirectResponse() && handler.phase() == Phase.REQUEST) {
+                    continue;
+                }
+                if (!handler.isEnabled()) {
+                    LOG.debug("Skipping disabled handler: {}", handler.getClass().getName());
+                    continue;
+                }
                 // The skipped backend would normally finalize the request after audit.
                 if (exchange.hasDirectResponse() && handler.phase() == Phase.RESPONSE && !exchange.isRequestComplete()) {
                     exchange.getFinalizedRequest(false);
                 }
-                status = handler.execute(exchange);
+                Status status = handler.execute(exchange);
                 exchange.updateExchangeStatus(status);
                 addChainableResult(status);
             } catch (Exception e) {
                 LOG.error("Exception in handler: {}", handler.getClass().getName(), e);
-                addChainableResult(new Status(MIDDLEWARE_UNHANDLED_EXCEPTION));
+                Status error = new Status(MIDDLEWARE_UNHANDLED_EXCEPTION);
+                // Discard any partially processed backend response before notifying failure listeners.
+                exchange.endChainWithResponse(ExceptionUtil.convert(List.of(error)));
+                exchange.updateExchangeStatus(error);
+                addChainableResult(error);
             }
             if (exchange.hasFailedState() || exchange.isChainStopped()) {
                 break;

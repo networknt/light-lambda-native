@@ -1,0 +1,6 @@
+enabled: true
+hashEnabled: false
+pathPrefixAuths:
+  - pathPrefix: /test1
+    headerName: x-apikey
+    apiKey: test-only

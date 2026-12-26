@@ -54,11 +54,18 @@ public class ApiKeyMiddleware implements MiddlewareHandler {
                 if (requestPath.startsWith(apiKey.getPathPrefix())) {
                     found = true;
                     // found the matched prefix, validate the apiKey by getting the header and compare.
-                    Optional<String> optionalKey = MapUtil.getValueIgnoreCase(exchange.getRequest().getHeaders(), apiKey.getHeaderName());
+                    var headers = exchange.getRequest().getHeaders();
+                    if (headers == null) {
+                        continue;
+                    }
+                    Optional<String> optionalKey = MapUtil.getValueIgnoreCase(headers, apiKey.getHeaderName());
+                    if (optionalKey.isEmpty()) {
+                        continue;
+                    }
                     if (config.isHashEnabled()) {
                         // hash the apiKey and compare with the one in the config.
                         try {
-                            matched = HashUtil.validatePassword(optionalKey.map(String::toCharArray).orElse(null), apiKey.getApiKey());
+                            matched = HashUtil.validatePassword(optionalKey.get().toCharArray(), apiKey.getApiKey());
                             if (matched) {
                                 LOG.trace("Found valid apiKey with prefix = '{}' headerName = '{}'", apiKey.getPathPrefix(), apiKey.getHeaderName());
                                 break;
@@ -69,7 +76,7 @@ public class ApiKeyMiddleware implements MiddlewareHandler {
                         }
                     } else {
                         // if not hash enabled, then compare the apiKey directly.
-                        if (apiKey.getApiKey().equals(optionalKey.orElse(null))) {
+                        if (apiKey.getApiKey().equals(optionalKey.get())) {
                             LOG.trace("Found matched apiKey with prefix = {} headerName = {}", apiKey.getPathPrefix(), apiKey.getHeaderName());
                             matched = true;
                             break;
