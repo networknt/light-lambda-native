@@ -97,9 +97,6 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
         }
         Optional<String> optionalAuth = MapUtil.getValueIgnoreCase(headerMap, HeaderKey.AUTHORIZATION);
 
-        if (LOG.isTraceEnabled())
-            LOG.trace("pathPrefix = {} and reqPath = {} and headerMap = {}", pathPrefix, reqPath, headerMap.isEmpty() ? "empty" : headerMap.toString());
-
         // if an empty authorization header or a value length less than 6 ("Basic "), return an error
         if (optionalAuth.isEmpty()) {
             LOG.debug("JwtVerifyMiddleware.execute ends with an error. Authorization header value is NULL.");
@@ -120,8 +117,6 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                 if (jwt != null) {
                     try {
                         JwtClaims claims = jwtVerifier.verifyJwt(jwt, ignoreExpiry, true, pathPrefix, reqPath, jwkServiceIds);
-                        if (LOG.isTraceEnabled())
-                            LOG.trace("claims = {}", claims.toJson());
 
                         String clientId = claims.getStringClaimValue(Constants.CLIENT_ID_STRING);
                         String userId = claims.getStringClaimValue(Constants.USER_ID_STRING);
@@ -193,22 +188,22 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                     } catch (InvalidJwtException e) {
 
                         // only log it and unauthorized is returned.
-                        LOG.error("InvalidJwtException: ", e);
+                        LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
                         LOG.debug("JwtVerifyHandler.execute ends with an error.");
                         return new Status(STATUS_INVALID_AUTH_TOKEN);
 
                     } catch (ExpiredTokenException e) {
-                        LOG.error("ExpiredTokenException", e);
+                        LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
                         LOG.debug("JwtVerifyHandler.execute ends with an error.");
                         return new Status(STATUS_AUTH_TOKEN_EXPIRED);
 
                     } catch (MalformedClaimException e) {
-                        LOG.error("MalformedClaimException", e);
+                        LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
                         LOG.debug("JwtVerifyHandler.execute ends with an error.");
                         return new Status(STATUS_INVALID_AUTH_TOKEN);
 
                     } catch (VerificationException e) {
-                        LOG.error("VerificationException", e);
+                        LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
                         LOG.debug("JwtVerifyHandler.execute ends with an error.");
                         return new Status(STATUS_INVALID_AUTH_TOKEN);
 
@@ -282,13 +277,13 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                 auditInfo.put(Constants.SCOPE_CLIENT_ID_STRING, scopeClaims.getStringClaimValue(Constants.CLIENT_ID_STRING));
                 auditInfo.put(Constants.ACCESS_CLAIMS, scopeClaims);
             } catch (InvalidJwtException e) {
-                LOG.error("InvalidJwtException", e);
+                LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
                 return new Status(STATUS_INVALID_SCOPE_TOKEN);
             } catch (MalformedClaimException e) {
-                LOG.error("MalformedClaimException", e);
+                LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
                 return new Status(STATUS_INVALID_AUTH_TOKEN);
             } catch (ExpiredTokenException e) {
-                LOG.error("ExpiredTokenException", e);
+                LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
                 return new Status(STATUS_SCOPE_TOKEN_EXPIRED);
             }
         }
@@ -353,7 +348,7 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                         }
                     }
                 } catch (MalformedClaimException e) {
-                    LOG.error("MalformedClaimException", e);
+                    LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
                     return new Status(STATUS_INVALID_AUTH_TOKEN);
                 }
                 if (!matchedScopes(primaryScopes, specScopes)) {
