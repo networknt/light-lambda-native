@@ -2,12 +2,10 @@ package com.networknt.aws.lambda.handler.middleware.limit;
 
 
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
-import tools.jackson.databind.ObjectMapper;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.aws.lambda.utility.HeaderValue;
-import com.networknt.config.Config;
 import com.networknt.limit.LimitConfig;
 import com.networknt.limit.RateLimitResponse;
 import com.networknt.status.Status;
@@ -20,32 +18,20 @@ import java.util.HashMap;
 public class LimitMiddleware implements MiddlewareHandler {
     private static final Logger LOG = LoggerFactory.getLogger(LimitMiddleware.class);
     public static final String RATE_LIMIT_EXCEEDED = "ERR10088";
-    private volatile String configName = LimitConfig.CONFIG_NAME;
     private final LimitConfig config;
-    private RateLimiter rateLimiter;
+    private final RateLimiter rateLimiter;
 
     public LimitMiddleware() {
-        config = LimitConfig.load(configName);
-        try {
-            rateLimiter = new RateLimiter(config);
-        } catch (Exception e) {
-            LOG.error("Error creating new rate limiter:", e);
-        }
-        LOG.info("LimitMiddleware is constructed");
+        this(LimitConfig.CONFIG_NAME);
     }
 
-    /**
-     * Constructor with configuration for testing purpose only
-     * @param configName String
-     */
     public LimitMiddleware(String configName) {
         config = LimitConfig.load(configName);
         try {
             rateLimiter = new RateLimiter(config);
         } catch (Exception e) {
-            LOG.error("Exception:", e);
+            throw new IllegalStateException("Cannot initialize rate limiter for " + configName, e);
         }
-        LOG.info("LimitMiddleware is constructed for unit tests with configName {}", configName);
     }
 
     @Override

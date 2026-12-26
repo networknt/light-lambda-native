@@ -72,6 +72,10 @@ class TransformerChainTest {
             event.setHeaders(Map.of("Origin", "https://example.com"));
         }
         exchange.setInitialRequest(event);
+        if ("remove".equals(body)) {
+            // Exercise a missing map at the transformer boundary, after exchange initialization.
+            event.setHeaders(null);
+        }
         if (response) {
             exchange.getFinalizedRequest(false);
             var backend = new APIGatewayProxyResponseEvent().withStatusCode(200).withBody(body);

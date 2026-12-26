@@ -1,0 +1,11 @@
+enableVerifyJwt: true
+enableVerifyScope: false
+bootstrapFromKeyService: false
+swtClientIdHeader: X-Client-Id
+swtClientSecretHeader: X-Client-Secret
+passThroughClaims:
+  sub: X-Subject
+  iss: X-Issuer
+jwt:
+  clockSkewInSeconds: 60
+  keyResolver: JsonWebKeySet

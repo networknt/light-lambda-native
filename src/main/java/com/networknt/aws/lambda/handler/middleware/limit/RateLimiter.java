@@ -1,7 +1,10 @@
 package com.networknt.aws.lambda.handler.middleware.limit;
 
 import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.middleware.limit.key.JwtClientIdKeyResolver;
+import com.networknt.aws.lambda.handler.middleware.limit.key.JwtUserIdKeyResolver;
 import com.networknt.aws.lambda.handler.middleware.limit.key.KeyResolver;
+import com.networknt.aws.lambda.handler.middleware.limit.key.RemoteAddressKeyResolver;
 import com.networknt.exception.FrameworkException;
 import com.networknt.limit.LimitConfig;
 import com.networknt.limit.LimitKey;
@@ -66,8 +69,7 @@ public class RateLimiter {
                     });
                 }
             }
-            String addressKey = this.config.getAddressKeyResolver()==null? "com.networknt.limit.key.RemoteAddressKeyResolver":this.config.getAddressKeyResolver();
-            addressKeyResolver = (KeyResolver)Class.forName(addressKey).getDeclaredConstructor().newInstance();
+            addressKeyResolver = resolver(config.getAddressKeyResolver(), RemoteAddressKeyResolver.class);
         } else if (LimitKey.CLIENT.equals(config.getKey())) {
             if (this.config.getClient()!=null) {
                 if (this.config.getClient().getDirectMaps()!=null && !this.config.getClient().getDirectMaps().isEmpty()) {
@@ -80,8 +82,7 @@ public class RateLimiter {
                     });
                 }
             }
-            String clientIdKey = this.config.getClientIdKeyResolver()==null? "com.networknt.limit.key.JwtClientIdKeyResolver":this.config.getClientIdKeyResolver();
-            clientIdKeyResolver = (KeyResolver)Class.forName(clientIdKey).getDeclaredConstructor().newInstance();
+            clientIdKeyResolver = resolver(config.getClientIdKeyResolver(), JwtClientIdKeyResolver.class);
         } else if (LimitKey.USER.equals(config.getKey())) {
             if (this.config.getUser()!=null) {
                 if (this.config.getUser().getDirectMaps()!=null && !this.config.getUser().getDirectMaps().isEmpty()) {
@@ -94,9 +95,17 @@ public class RateLimiter {
                     });
                 }
             }
-            String userIdKey = this.config.getUserIdKeyResolver()==null? "com.networknt.limit.key.JwtUserIdKeyResolver":this.config.getUserIdKeyResolver();
-            userIdKeyResolver = (KeyResolver)Class.forName(userIdKey).getDeclaredConstructor().newInstance();
+            userIdKeyResolver = resolver(config.getUserIdKeyResolver(), JwtUserIdKeyResolver.class);
         }
+    }
+
+    private static KeyResolver resolver(String configured, Class<? extends KeyResolver> fallback)
+            throws ReflectiveOperationException {
+        // LimitConfig supplies light-4j defaults whose resolvers expect an Undertow exchange.
+        if (configured == null || ("com.networknt.limit.key." + fallback.getSimpleName()).equals(configured)) {
+            return fallback.getDeclaredConstructor().newInstance();
+        }
+        return Class.forName(configured).asSubclass(KeyResolver.class).getDeclaredConstructor().newInstance();
     }
 
     public RateLimitResponse handleRequest(final LightLambdaExchange exchange, LimitKey limitKey) {
@@ -112,7 +121,7 @@ public class RateLimiter {
         } else if (LimitKey.CLIENT.equals(limitKey)) {
             String clientId = clientIdKeyResolver.resolve(exchange);
             if(clientId == null) {
-                logger.error("Failed to resolve the clientId with the clientId resolver " + addressKeyResolver.getClass().getPackageName()  + ". You must put the limit handler after the security handler in the request/response chain.");
+                logger.error("Failed to resolve the clientId with the clientId resolver " + clientIdKeyResolver.getClass().getPackageName()  + ". You must put the limit handler after the security handler in the request/response chain.");
                 Status status = new Status(LIMIT_KEY_NOT_FOUND, LimitKey.CLIENT, clientIdKeyResolver.getClass().getPackageName());
                 throw new FrameworkException(status);
             }
