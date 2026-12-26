@@ -32,6 +32,8 @@ An enabled rate limiter now fails at startup if a configured resolver cannot be 
 
 ### Upgrade warning for transformer rules
 
+HTTP methods in `rule.endpointRules` now match regardless of case. Previously skipped request validation and response transformations may start running. Check for duplicate keys that differ only in method case. The first matching entry wins. See [#208](https://github.com/networknt/light-lambda-native/issues/208).
+
 Before upgrading, search production logs for exceptions from `RequestTransformerMiddleware` and `ResponseTransformerMiddleware`. Fix any failing rules. A thrown rule exception now returns HTTP 500 even if the backend has already returned a successful response.
 
 ### Upgrade warning for credential exposure

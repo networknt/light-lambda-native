@@ -68,6 +68,7 @@ public class RequestTransformerMiddlewareTest {
     public void testRequestTransformerValidation() {
         var apiGatewayProxyRequestEvent = TestUtils.createTestRequestEvent();
         apiGatewayProxyRequestEvent.setPath("/v2/pets");
+        apiGatewayProxyRequestEvent.setHttpMethod("POST");
         Map<String, String> headerMap = new HashMap<>();
         headerMap.put("X-Traceability-Id", "abc");
         apiGatewayProxyRequestEvent.setHeaders(headerMap);

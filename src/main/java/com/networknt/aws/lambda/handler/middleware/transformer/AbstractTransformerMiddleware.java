@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 public abstract class AbstractTransformerMiddleware implements MiddlewareHandler {
@@ -37,10 +36,21 @@ public abstract class AbstractTransformerMiddleware implements MiddlewareHandler
             LOG.error("RuleExecutor endpoint rules are null");
             return List.of();
         }
-        String key = ConfigUtils.findServiceEntry(method.toLowerCase(Locale.ROOT), path, endpoints);
-        Map<String, List<String>> rules = (Map<String, List<String>>) endpoints.get(key);
-        List<String> ids = rules == null ? null : rules.get(phase);
-        return ids == null ? List.of() : ids;
+        // Preserve the configured order and match paths only at segment boundaries.
+        for (var endpoint : endpoints.entrySet()) {
+            String key = endpoint.getKey().trim();
+            int separator = key.lastIndexOf(ConfigUtils.DELIMITOR);
+            if (separator < 0 || !method.equalsIgnoreCase(key.substring(separator + 1))) {
+                continue;
+            }
+            String prefix = key.substring(0, separator);
+            if (path.startsWith(prefix) && (path.length() == prefix.length() || path.charAt(prefix.length()) == '/')) {
+                Map<String, List<String>> rules = (Map<String, List<String>>) endpoint.getValue();
+                List<String> ids = rules == null ? null : rules.get(phase);
+                return ids == null ? List.of() : ids;
+            }
+        }
+        return List.of();
     }
 
     protected static Status validationError(Map<String, Object> result) {

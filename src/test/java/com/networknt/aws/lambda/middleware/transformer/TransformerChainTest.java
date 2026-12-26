@@ -127,7 +127,23 @@ class TransformerChainTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void nonMatchingRuleDoesNotSkipLaterValidation(boolean response) {
+    void uppercaseRuleMethodMatchesMixedCaseRequest(boolean response) {
+        var result = run(response, "original", "PaTcH").getFinalizedResponse(false);
+        assertTrue(reachedNext);
+        assertEquals("changed-one", result.getBody());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void differentMethodDoesNotRunRules(boolean response) {
+        var result = run(response, "original", "GET").getFinalizedResponse(false);
+        assertTrue(reachedNext);
+        assertEquals("original", result.getBody());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void mixedCaseRuleMethodDoesNotSkipLaterValidation(boolean response) {
         // The first PUT rule matches only /v1/pets. The second matches /v1/pets/sequence.
         var exchange = run(response, "reject", "PUT");
         assertFalse(reachedNext);
