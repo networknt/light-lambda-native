@@ -174,7 +174,10 @@ cors.allowedMethods:
 
 # rule.yml
 rule.endpointRules:
-  /v1/pets/sequence@put:
+  /v1/pets/sequence@PATCH:
+    req-tra: [sequence-first, sequence-second]
+    res-tra: [sequence-first, sequence-second]
+  /v1/pets/sequence@PuT:
     req-tra: [petstore-request-transformer, sequence-first]
     res-tra: [petstore-response-transformer, sequence-first]
   /v1/pets/sequence@post:
@@ -191,7 +194,7 @@ rule.endpointRules:
       - petstore-request-transformer
     res-tra:
       - petstore-response-transformer
-  /v2/pets@post:
+  /v2/pets@POST:
     req-tra:
       - petstore-request-validation
 
