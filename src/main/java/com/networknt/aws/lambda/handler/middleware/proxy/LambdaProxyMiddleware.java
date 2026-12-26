@@ -124,15 +124,17 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             LOG.trace("Function name: {}", functionName);
             var res = this.invokeFunction(this.client, functionName, exchange);
             if (res == null) {
-                return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
+                return backendFailure(functionName);
             }
             if (res.functionError() != null) {
-                LOG.error("Lambda function {} failed: functionError={}", functionName, res.functionError());
-                return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
+                var metadata = res.responseMetadata();
+                LOG.error("Lambda function {} failed: functionError={}, requestId={}", functionName,
+                        res.functionError(), metadata == null ? null : metadata.requestId());
+                return backendFailure(functionName);
             }
             var responseEvent = parseResponse(functionName, res);
             if (responseEvent == null) {
-                return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
+                return backendFailure(functionName);
             }
             LOG.trace("Response status: {} -- Body length: {}", responseEvent.getStatusCode(),
                     responseEvent.getBody() == null ? 0 : responseEvent.getBody().length());
@@ -230,6 +232,12 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
         return null;
     }
 
+    private static Status backendFailure(String functionName) {
+        Status status = new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
+        status.setStatusCode(502);
+        return status;
+    }
+
     private static APIGatewayProxyResponseEvent parseResponse(String functionName, InvokeResponse response) {
         try {
             var event = JsonMapper.fromJson(response.payload().asUtf8String(), APIGatewayProxyResponseEvent.class);
@@ -239,7 +247,7 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             LOG.error("Invalid Lambda response from {}: missing response or statusCode", functionName);
         } catch (RuntimeException e) {
             // Deserialization errors can quote the response body.
-            LOG.error("Invalid Lambda response from {}: {}", functionName, e.getClass().getSimpleName());
+            LOG.error("Invalid Lambda response from {}: {}", functionName, causeTypes(e));
         }
         return null;
     }
