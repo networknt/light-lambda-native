@@ -70,8 +70,11 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
         LOG.debug("SwtVerifyMiddleware.execute starts.");
 
         String reqPath = exchange.getRequest().getPath();
+        // Skipped requests must not carry client-sent copies of verified claims.
+        ClaimHeaders.clear(exchange.getRequest(), config.getPassThroughClaims());
         // if request path is in the skipPathPrefixes in the config, call the next handler directly to skip the security check.
-        if (config.getSkipPathPrefixes() != null && config.getSkipPathPrefixes().stream().anyMatch(reqPath::startsWith)) {
+        if (config.getSkipPathPrefixes() != null && !RequestPaths.hasDotSegment(reqPath)
+                && config.getSkipPathPrefixes().stream().anyMatch(reqPath::startsWith)) {
             LOG.trace("Skip request path base on skipPathPrefixes for " + reqPath);
             LOG.debug("SwtVerifyMiddleware.execute ends.");
             return successMiddlewareStatus();
@@ -136,6 +139,7 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                         Operation operation = openApiOperation.getOperation();
                         if (operation == null) {
                             if (config.isSkipVerifyScopeWithoutSpec()) {
+                                applyClaims(exchange, tokenInfo);
                                 LOG.debug("SwtVerifyMiddleware.execute ends without verifying scope due to spec.");
                                 return successMiddlewareStatus();
                             }
@@ -159,16 +163,7 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                             return status;
                         }
                     }
-                    ClaimHeaders.apply(exchange.getRequest(), config.getPassThroughClaims(), key -> {
-                        try {
-                            Field field = tokenInfo.getClass().getDeclaredField(key);
-                            field.setAccessible(true);
-                            return field.get(tokenInfo);
-                        } catch (ReflectiveOperationException e) {
-                            LOG.warn("Cannot read configured SWT claim {}", key, e);
-                            return null;
-                        }
-                    });
+                    applyClaims(exchange, tokenInfo);
                     LOG.trace("complete SWT verification for request path = {}", exchange.getRequest().getPath());
                     LOG.debug("SwtVerifyMiddleware.execute ends.");
 
@@ -181,6 +176,19 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
 
         }
 
+    }
+
+    private void applyClaims(LightLambdaExchange exchange, TokenInfo tokenInfo) {
+        ClaimHeaders.apply(exchange.getRequest(), config.getPassThroughClaims(), key -> {
+            try {
+                Field field = tokenInfo.getClass().getDeclaredField(key);
+                field.setAccessible(true);
+                return field.get(tokenInfo);
+            } catch (ReflectiveOperationException e) {
+                LOG.warn("Cannot read configured SWT claim {}", key, e);
+                return null;
+            }
+        });
     }
 
     /**

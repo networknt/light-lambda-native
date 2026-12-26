@@ -44,6 +44,16 @@ public class ApiKeyMiddleware implements MiddlewareHandler {
         return handleApiKey(exchange, requestPath);
     }
 
+    /** Verify the API key for a path that must have one. Unlike handleApiKey, a path without an entry is rejected. */
+    public Status handleRequiredApiKey(LightLambdaExchange exchange, String requestPath) {
+        List<ApiKey> entries = config.getPathPrefixAuths();
+        if (entries == null || entries.stream().noneMatch(entry -> requestPath.startsWith(entry.getPathPrefix()))) {
+            LOG.error("Unified security requires an API key but no apikey.yml entry covers path '{}'", requestPath);
+            return new Status(API_KEY_MISMATCH, requestPath);
+        }
+        return handleApiKey(exchange, requestPath);
+    }
+
     public Status handleApiKey(LightLambdaExchange exchange, String requestPath) {
         LOG.trace("requestPath = {}", requestPath);
         if (config.getPathPrefixAuths() != null) {
