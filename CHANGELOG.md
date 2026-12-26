@@ -34,7 +34,14 @@ An enabled rate limiter now fails at startup if a configured resolver cannot be 
 
 Before upgrading, search production logs for exceptions from `RequestTransformerMiddleware` and `ResponseTransformerMiddleware`. Fix any failing rules. A thrown rule exception now returns HTTP 500 even if the backend has already returned a successful response.
 
+### Upgrade warning for credential exposure
+
+Earlier versions could log tokens, API keys and client secrets. The bundled `logback.xml` enabled trace logging by default. If you used that configuration, restrict access to affected logs or delete them in line with your retention policy. Rotate any exposed long-lived credentials. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
+
 ### Fixed
+
+- Lambda invocation failures log the underlying exception type and, for AWS service errors, the error code and HTTP status. DynamoDB cache updates omit cached values. See [#237](https://github.com/networknt/light-lambda-native/issues/237).
+- A scope token with an unknown signing key now returns `ERR10003` (invalid scope token) instead of `ERR10000` (invalid authorization token). See [#234](https://github.com/networknt/light-lambda-native/issues/234).
 
 - The bundled Logback configuration now defaults to INFO for `com.networknt`. Lambda entry points, routing and proxy diagnostics omit request and response payloads and headers. Audit traces omit header values. JWT failures report the token role and numeric validation codes where available. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
 
