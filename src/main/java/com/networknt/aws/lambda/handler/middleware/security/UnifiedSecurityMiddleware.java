@@ -7,7 +7,6 @@ import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.utility.MapUtil;
-import com.networknt.config.Config;
 import com.networknt.security.UnifiedPathPrefixAuth;
 import com.networknt.security.UnifiedSecurityConfig;
 import com.networknt.status.Status;
@@ -16,14 +15,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     private static final Logger LOG = LoggerFactory.getLogger(UnifiedSecurityMiddleware.class);
-    static final String BEARER_PREFIX = "BEARER";
-    static final String BASIC_PREFIX = "BASIC";
+    static final String BASIC = "basic";
     static final String API_KEY = "apikey";
     static final String JWT = "jwt";
     static final String SWT = "swt";
@@ -45,170 +43,74 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
 
     @Override
     public Status execute(LightLambdaExchange exchange) {
-        LOG.debug("UnifiedSecurityMiddleware.execute starts.");
-
-        // need to skip this handler if the response is set by the router handler.
-        String reqPath = exchange.getRequest().getPath();
-        // check if the path prefix is in the anonymousPrefixes list. If yes, skip all other check and goes to next handler.
-        if (config.getAnonymousPrefixes() != null && config.getAnonymousPrefixes().stream().anyMatch(reqPath::startsWith)) {
-            LOG.trace("Skip request path base on anonymousPrefixes for {}", reqPath);
+        String path = exchange.getRequest().getPath();
+        if (config.getAnonymousPrefixes() != null && config.getAnonymousPrefixes().stream().anyMatch(path::startsWith)) {
             return successMiddlewareStatus();
         }
         if (config.getPathPrefixAuths() != null) {
-            boolean found = false;
-            // iterate each entry to check enabled security methods.
-            for (UnifiedPathPrefixAuth pathPrefixAuth : config.getPathPrefixAuths()) {
-                LOG.trace("Check with requestPath = {} prefix = {}", reqPath, pathPrefixAuth.getPrefix());
-                if (reqPath.startsWith(pathPrefixAuth.getPrefix())) {
-                    found = true;
-                    LOG.trace("Found with requestPath = {} prefix = {}", reqPath, pathPrefixAuth.getPrefix());
-                    // check jwt and basic first with authorization header, then check the apikey if it is enabled.
-                    if (pathPrefixAuth.isBasic() || pathPrefixAuth.isJwt() || pathPrefixAuth.isSwt()) {
-                        Optional<String> optionalAuth = Optional.ofNullable(exchange.getRequest().getHeaders())
-                            .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.AUTHORIZATION));
-                        if (optionalAuth.isEmpty()) {
-                            LOG.error("Basic or JWT or SWT is enabled and authorization header is missing.");
-                            // set the WWW-Authenticate header to Basic realm="realm"
-                            if (pathPrefixAuth.isBasic()) {
-
-                                LOG.trace("Basic is enabled and set WWW-Authenticate header to Basic realm=\"Default Realm\"");
-                                Status status = new Status(MISSING_AUTH_TOKEN);
-                                var responseEvent = new APIGatewayProxyResponseEvent();
-                                var headers = new HashMap<String, String>();
-                                headers.put(HeaderKey.WWW_AUTHENTICATE, "Basic realm=\"Default Realm\"");
-                                responseEvent.setHeaders(headers);
-                                responseEvent.setStatusCode(status.getStatusCode());
-                                responseEvent.setIsBase64Encoded(false);
-                                responseEvent.setBody(status.toString());
-                                exchange.setInitialResponse(responseEvent);
-                                if (LOG.isDebugEnabled())
-                                    LOG.debug("UnifiedSecurityMiddleware.execute ends with an error.");
-                                return status;
-                            }
-                            if (LOG.isDebugEnabled())
-                                LOG.debug("UnifiedSecurityMiddleware.execute ends with an error.");
-                            return new Status(MISSING_AUTH_TOKEN);
-                        } else {
-                            String authorization = optionalAuth.get();
-                            AuthorizationScheme scheme = AuthorizationScheme.parse(authorization);
-                            if (!AuthorizationScheme.hasCredentials(authorization, scheme)
-                                    || scheme == AuthorizationScheme.UNKNOWN) {
-                                LOG.error("Invalid/Unsupported authorization header.");
-                                return new Status(INVALID_AUTHORIZATION_HEADER,
-                                        scheme == AuthorizationScheme.UNKNOWN ? "unknown" : scheme.name());
-                            }
-                            if (scheme == AuthorizationScheme.BASIC) {
-                                Map<String, LambdaHandler> handlers = Handler.getHandlers();
-                                BasicAuthMiddleware handler = (BasicAuthMiddleware) handlers.get(BASIC_PREFIX.toLowerCase(Locale.ROOT));
-                                if (handler == null) {
-                                    LOG.error("Cannot find BasicAuthMiddleware with alias name basic.");
-                                    return new Status(HANDLER_NOT_FOUND, "com.networknt.aws.lambda.handler.middleware.security.BasicAuthMiddleware@basic");
-                                } else {
-                                    // if the handler is not enabled in the configuration, break here to call next handler.
-                                    if (!handler.isEnabled()) {
-                                        break;
-                                    }
-                                    return handler.handleBasicAuth(exchange, reqPath, authorization);
-                                }
-                            } else if (scheme == AuthorizationScheme.BEARER) {
-                                // in the case that a bearer token is used, there are three scenarios: both jwt and swt are true, only jwt is true and only swt is true
-                                // in the first case, we need to identify if the token is jwt or swt before calling the right handler to verify it.
-                                Map<String, LambdaHandler> handlers = Handler.getHandlers();
-                                if (pathPrefixAuth.isJwt() && pathPrefixAuth.isSwt()) {
-                                    // both jwt and swt are enabled.
-                                    boolean isJwt = StringUtils.isJwtToken(authorization);
-                                    if (LOG.isTraceEnabled())
-                                        LOG.trace("Both jwt and swt are true and check token is jwt = {}", isJwt);
-                                    if (isJwt) {
-                                        JwtVerifyMiddleware handler = (JwtVerifyMiddleware) handlers.get(JWT);
-                                        if (handler == null) {
-                                            LOG.error("Cannot find JwtVerifyMiddleware with alias name jwt.");
-                                            return new Status(HANDLER_NOT_FOUND, "com.networknt.aws.lambda.handler.middleware.security.JwtVerifyMiddleware@jwt");
-                                        } else {
-                                            // if the handler is not enabled in the configuration, break here to call next handler.
-                                            if (!handler.isEnabled()) {
-                                                break;
-                                            }
-                                            // get the jwkServiceIds list.
-                                            return handler.handleJwt(exchange, pathPrefixAuth.getPrefix(), reqPath, pathPrefixAuth.getJwkServiceIds());
-                                        }
-                                    } else {
-                                        SwtVerifyMiddleware handler = (SwtVerifyMiddleware) handlers.get(SWT);
-                                        if (handler == null) {
-                                            LOG.error("Cannot find SwtVerifyMiddleware with alias name swt.");
-                                            return new Status(HANDLER_NOT_FOUND, "com.networknt.aws.lambda.handler.middleware.security.SwtVerifyMiddleware@swt");
-                                        } else {
-                                            // if the handler is not enabled in the configuration, break here to call next handler.
-                                            if (!handler.isEnabled()) {
-                                                break;
-                                            }
-                                            // get the jwkServiceIds list.
-                                            return handler.handleSwt(exchange, reqPath, pathPrefixAuth.getSwtServiceIds());
-                                        }
-                                    }
-                                } else if (pathPrefixAuth.isJwt()) {
-                                    // only jwt is enabled
-                                    JwtVerifyMiddleware handler = (JwtVerifyMiddleware) handlers.get(JWT);
-                                    if (handler == null) {
-                                        LOG.error("Cannot find JwtVerifyMiddleware with alias name jwt.");
-                                        return new Status(HANDLER_NOT_FOUND, "com.networknt.aws.lambda.handler.middleware.security.JwtVerifyMiddleware@jwt");
-                                    } else {
-                                        // if the handler is not enabled in the configuration, break here to call next handler.
-                                        if (!handler.isEnabled()) {
-                                            break;
-                                        }
-                                        // get the jwkServiceIds list.
-                                        return handler.handleJwt(exchange, pathPrefixAuth.getPrefix(), reqPath, pathPrefixAuth.getJwkServiceIds());
-                                    }
-                                } else {
-                                    // only swt is enabled
-                                    SwtVerifyMiddleware handler = (SwtVerifyMiddleware) handlers.get(SWT);
-                                    if (handler == null) {
-                                        LOG.error("Cannot find SwtVerifyMiddleware with alias name swt.");
-                                        return new Status(HANDLER_NOT_FOUND, "com.networknt.aws.lambda.handler.middleware.security.SwtVerifyMiddleware@swt");
-                                    } else {
-                                        // if the handler is not enabled in the configuration, break here to call next handler.
-                                        if (!handler.isEnabled()) {
-                                            break;
-                                        }
-                                        // get the jwkServiceIds list.
-                                        return handler.handleSwt(exchange, reqPath, pathPrefixAuth.getSwtServiceIds());
-                                    }
-                                }
-                            } else {
-                                LOG.error("Invalid/Unsupported authorization header.");
-                                return new Status(INVALID_AUTHORIZATION_HEADER, "unknown");
-                            }
-                        }
-                    } else if (pathPrefixAuth.isApikey()) {
-                        Map<String, LambdaHandler> handlers = Handler.getHandlers();
-                        ApiKeyMiddleware handler = (ApiKeyMiddleware) handlers.get(API_KEY);
-                        if (handler == null) {
-                            LOG.error("Cannot find ApiKeyMiddleware with alias name apikey.");
-                            return new Status(HANDLER_NOT_FOUND, "com.networknt.aws.lambda.handler.middleware.security.ApiKeyMiddleware@apikey");
-                        } else {
-                            // if the handler is not enabled in the configuration, break here to call next handler.
-                            if (!handler.isEnabled()) {
-                                break;
-                            }
-                            return handler.handleApiKey(exchange, reqPath);
-                        }
-                    }
+            for (UnifiedPathPrefixAuth policy : config.getPathPrefixAuths()) {
+                if (path.startsWith(policy.getPrefix())) {
+                    return authenticate(exchange, path, policy);
                 }
             }
-            if (!found) {
-                // cannot find the prefix auth entry for request path.
-                LOG.error("Cannot find prefix entry in pathPrefixAuths for {}", reqPath);
-                return new Status(MISSING_PATH_PREFIX_AUTH, reqPath);
+        }
+        return new Status(MISSING_PATH_PREFIX_AUTH, path);
+    }
+
+    private Status authenticate(LightLambdaExchange exchange, String path, UnifiedPathPrefixAuth policy) {
+        // Authorization schemes take precedence when a prefix also configures an API key.
+        if (!policy.isBasic() && !policy.isJwt() && !policy.isSwt()) {
+            if (policy.isApikey()) {
+                return invoke(API_KEY, ApiKeyMiddleware.class, handler -> handler.handleApiKey(exchange, path));
             }
-        } else {
-            // pathPrefixAuths is not defined in the values.yml
-            LOG.error("Cannot find pathPrefixAuths definition for {}", reqPath);
-            return new Status(MISSING_PATH_PREFIX_AUTH, reqPath);
+            return new Status(MISSING_PATH_PREFIX_AUTH, path);
         }
 
-        LOG.debug("UnifiedSecurityMiddleware.execute ends.");
-        return successMiddlewareStatus();
+        String authorization = Optional.ofNullable(exchange.getRequest().getHeaders())
+                .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.AUTHORIZATION)).orElse(null);
+        if (authorization == null) {
+            Status status = new Status(MISSING_AUTH_TOKEN);
+            if (policy.isBasic()) {
+                exchange.setInitialResponse(new APIGatewayProxyResponseEvent()
+                        .withHeaders(new HashMap<>(Map.of(HeaderKey.WWW_AUTHENTICATE, "Basic realm=\"Default Realm\"")))
+                        .withStatusCode(status.getStatusCode())
+                        .withIsBase64Encoded(false)
+                        .withBody(status.toString()));
+            }
+            return status;
+        }
+
+        AuthorizationScheme scheme = AuthorizationScheme.parse(authorization);
+        if (AuthorizationScheme.hasCredentials(authorization, scheme)) {
+            if (scheme == AuthorizationScheme.BASIC && policy.isBasic()) {
+                return invoke(BASIC, BasicAuthMiddleware.class,
+                        handler -> handler.handleBasicAuth(exchange, path, authorization));
+            }
+            if (scheme == AuthorizationScheme.BEARER) {
+                if (policy.isJwt() && (!policy.isSwt() || StringUtils.isJwtToken(authorization))) {
+                    return invoke(JWT, JwtVerifyMiddleware.class,
+                            handler -> handler.handleJwt(exchange, policy.getPrefix(), path, policy.getJwkServiceIds()));
+                }
+                if (policy.isSwt()) {
+                    return invoke(SWT, SwtVerifyMiddleware.class,
+                            handler -> handler.handleSwt(exchange, path, policy.getSwtServiceIds()));
+                }
+            }
+        }
+        return new Status(INVALID_AUTHORIZATION_HEADER, scheme == AuthorizationScheme.UNKNOWN ? "unknown" : scheme.name());
+    }
+
+    private <T extends LambdaHandler> Status invoke(String alias, Class<T> type, Function<T, Status> verify) {
+        LambdaHandler handler = Handler.getHandlers().get(alias);
+        if (!type.isInstance(handler)) {
+            LOG.error("Unified security requires {} registered as {}", type.getName(), alias);
+            return new Status(HANDLER_NOT_FOUND, type.getName() + "@" + alias);
+        }
+        if (!handler.isEnabled()) {
+            LOG.error("Unified security requires the disabled handler {}", alias);
+            return disabledMiddlewareStatus();
+        }
+        return verify.apply(type.cast(handler));
     }
 
     @Override

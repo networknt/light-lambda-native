@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Upgrade warning for unified security
+
+Check each protected prefix in `unified-security.yml`. Register its authentication handlers in `handler.yml` and enable them in their own configurations. Unified security now rejects requests when the first matching prefix disallows the supplied scheme, has no supported scheme, or requires a missing or disabled handler. List deliberately public paths in `anonymousPrefixes`. See [#227](https://github.com/networknt/light-lambda-native/issues/227).
+
 ### Upgrade warning for duplicate routes
 
 Check `handler.yml` and sourced endpoints before upgrading. HTTP methods now match regardless of case, so a route configured with `GET` can take over requests that previously used the default chain. If the same path appears under both `GET` and `get`, **startup fails when the later path lacks a leading slash**. When the later path starts with `/`, startup logs a warning and keeps the first chain. Consolidate duplicates and keep all required handlers in the surviving chain. See [#201](https://github.com/networknt/light-lambda-native/issues/201).
