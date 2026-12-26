@@ -1,7 +1,10 @@
 package com.networknt.aws.lambda.handler.middleware.limit;
 
 import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.middleware.limit.key.JwtClientIdKeyResolver;
+import com.networknt.aws.lambda.handler.middleware.limit.key.JwtUserIdKeyResolver;
 import com.networknt.aws.lambda.handler.middleware.limit.key.KeyResolver;
+import com.networknt.aws.lambda.handler.middleware.limit.key.RemoteAddressKeyResolver;
 import com.networknt.exception.FrameworkException;
 import com.networknt.limit.LimitConfig;
 import com.networknt.limit.LimitKey;
@@ -14,9 +17,8 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /**
  *  Rate limit logic for native lambda. The config will define in the limit.yml config file.
@@ -30,9 +32,33 @@ public class RateLimiter {
     private static final String LIMIT_KEY_NOT_FOUND = "ERR10073";
     protected LimitConfig config;
 
-    private Map<String, Map<Long, AtomicLong>> serverTimeMap = new ConcurrentHashMap<>();
+    private final LongSupplier epochSecond;
+    private final Map<CounterKey, Counters> counters = new HashMap<>();
+    private long nextCleanup;
 
-    private Map<String, Map<TimeUnit, Map<Long, AtomicLong>>> directTimeMap = new ConcurrentHashMap<>();
+    private record CounterKey(String identity, String path) {}
+
+    private static final class Counters {
+        final Map<TimeUnit, Window> windows = new EnumMap<>(TimeUnit.class);
+        long expiresAt;
+    }
+
+    private static final class Window {
+        final NavigableMap<Long, Long> buckets = new TreeMap<>();
+        long count;
+
+        void expire(long cutoff) {
+            while (!buckets.isEmpty() && buckets.firstKey() <= cutoff) {
+                count -= buckets.pollFirstEntry().getValue();
+            }
+        }
+
+        void record(long now) {
+            buckets.merge(now, 1L, Long::sum);
+            count++;
+        }
+    }
+
     private static final Logger logger = LoggerFactory.getLogger(RateLimiter.class);
     static final String ADDRESS_TYPE = "address";
     static final String CLIENT_TYPE = "client";
@@ -49,54 +75,28 @@ public class RateLimiter {
      * @throws Exception runtime exception
      */
     public RateLimiter(LimitConfig config) throws Exception {
+        this(config, () -> Instant.now().getEpochSecond());
+    }
+
+    RateLimiter(LimitConfig config, LongSupplier epochSecond) throws ReflectiveOperationException {
         this.config = config;
-        if (LimitKey.SERVER.equals(config.getKey())) {
-            if (this.config.getServer()!=null && !this.config.getServer().isEmpty()) {
-                this.config.getServer().forEach((k,v)->serverTimeMap.put(k, new ConcurrentHashMap<>()));
-            }
-        } else if (LimitKey.ADDRESS.equals(config.getKey())) {
-            if (this.config.getAddress()!=null) {
-                if (this.config.getAddress().getDirectMaps()!=null && !this.config.getAddress().getDirectMaps().isEmpty()) {
-                    this.config.getAddress().getDirectMaps().forEach((k,v)->{
-                        Map<TimeUnit, Map<Long, AtomicLong>> directMap = new ConcurrentHashMap<>();
-                        v.forEach(i->{
-                            directMap.put(i.getUnit(), new ConcurrentHashMap<>());
-                        });
-                        directTimeMap.put(k, directMap);
-                    });
-                }
-            }
-            String addressKey = this.config.getAddressKeyResolver()==null? "com.networknt.limit.key.RemoteAddressKeyResolver":this.config.getAddressKeyResolver();
-            addressKeyResolver = (KeyResolver)Class.forName(addressKey).getDeclaredConstructor().newInstance();
+        this.epochSecond = epochSecond;
+        if (LimitKey.ADDRESS.equals(config.getKey())) {
+            addressKeyResolver = resolver(config.getAddressKeyResolver(), RemoteAddressKeyResolver.class);
         } else if (LimitKey.CLIENT.equals(config.getKey())) {
-            if (this.config.getClient()!=null) {
-                if (this.config.getClient().getDirectMaps()!=null && !this.config.getClient().getDirectMaps().isEmpty()) {
-                    this.config.getClient().getDirectMaps().forEach((k,v)->{
-                        Map<TimeUnit, Map<Long, AtomicLong>> directMap = new ConcurrentHashMap<>();
-                        v.forEach(i->{
-                            directMap.put(i.getUnit(), new ConcurrentHashMap<>());
-                        });
-                        directTimeMap.put(k, directMap);
-                    });
-                }
-            }
-            String clientIdKey = this.config.getClientIdKeyResolver()==null? "com.networknt.limit.key.JwtClientIdKeyResolver":this.config.getClientIdKeyResolver();
-            clientIdKeyResolver = (KeyResolver)Class.forName(clientIdKey).getDeclaredConstructor().newInstance();
+            clientIdKeyResolver = resolver(config.getClientIdKeyResolver(), JwtClientIdKeyResolver.class);
         } else if (LimitKey.USER.equals(config.getKey())) {
-            if (this.config.getUser()!=null) {
-                if (this.config.getUser().getDirectMaps()!=null && !this.config.getUser().getDirectMaps().isEmpty()) {
-                    this.config.getUser().getDirectMaps().forEach((k,v)->{
-                        Map<TimeUnit, Map<Long, AtomicLong>> directMap = new ConcurrentHashMap<>();
-                        v.forEach(i->{
-                            directMap.put(i.getUnit(), new ConcurrentHashMap<>());
-                        });
-                        directTimeMap.put(k, directMap);
-                    });
-                }
-            }
-            String userIdKey = this.config.getUserIdKeyResolver()==null? "com.networknt.limit.key.JwtUserIdKeyResolver":this.config.getUserIdKeyResolver();
-            userIdKeyResolver = (KeyResolver)Class.forName(userIdKey).getDeclaredConstructor().newInstance();
+            userIdKeyResolver = resolver(config.getUserIdKeyResolver(), JwtUserIdKeyResolver.class);
         }
+    }
+
+    private static KeyResolver resolver(String configured, Class<? extends KeyResolver> fallback)
+            throws ReflectiveOperationException {
+        // LimitConfig supplies light-4j defaults whose resolvers expect an Undertow exchange.
+        if (configured == null || ("com.networknt.limit.key." + fallback.getSimpleName()).equals(configured)) {
+            return fallback.getDeclaredConstructor().newInstance();
+        }
+        return Class.forName(configured).asSubclass(KeyResolver.class).getDeclaredConstructor().newInstance();
     }
 
     public RateLimitResponse handleRequest(final LightLambdaExchange exchange, LimitKey limitKey) {
@@ -112,7 +112,7 @@ public class RateLimiter {
         } else if (LimitKey.CLIENT.equals(limitKey)) {
             String clientId = clientIdKeyResolver.resolve(exchange);
             if(clientId == null) {
-                logger.error("Failed to resolve the clientId with the clientId resolver " + addressKeyResolver.getClass().getPackageName()  + ". You must put the limit handler after the security handler in the request/response chain.");
+                logger.error("Failed to resolve the clientId with the clientId resolver " + clientIdKeyResolver.getClass().getPackageName()  + ". You must put the limit handler after the security handler in the request/response chain.");
                 Status status = new Status(LIMIT_KEY_NOT_FOUND, LimitKey.CLIENT, clientIdKeyResolver.getClass().getPackageName());
                 throw new FrameworkException(status);
             }
@@ -143,164 +143,58 @@ public class RateLimiter {
      * @return RateLimitResponse response
      */
     protected RateLimitResponse isAllowDirect(String directKey, String path, String type) {
-        long currentTimeWindow = Instant.now().getEpochSecond();
-        Map<TimeUnit, Map<Long, AtomicLong>> localTimeMap;
-
-        String keyWithPath = directKey + LimitConfig.SEPARATE_KEY + path;
-        List<LimitQuota> rateLimit;
-        String mapKey = directKey;
-        if (ADDRESS_TYPE.equalsIgnoreCase(type)) {
-            if (config.getAddress() != null && config.getAddress().directMaps.containsKey(keyWithPath)) {
-                rateLimit = config.getAddress().directMaps.get(keyWithPath);
-                mapKey = keyWithPath;
-            } else if (config.getAddress() != null && config.getAddress().directMaps.containsKey(directKey)) {
-                rateLimit = config.getAddress().directMaps.get(directKey);
-            } else {
-                rateLimit = config.getRateLimit();
-                Map<TimeUnit, Map<Long, AtomicLong>> directMap = new ConcurrentHashMap<>();
-
-                this.config.getRateLimit().forEach(i->{
-                    directMap.put(i.getUnit(), new ConcurrentHashMap<>());
-                });
-                directTimeMap.put(mapKey, directMap);
+        var limits = ADDRESS_TYPE.equalsIgnoreCase(type) ? config.getAddress()
+                : CLIENT_TYPE.equalsIgnoreCase(type) ? config.getClient() : config.getUser();
+        if (limits != null && limits.getDirectMaps() != null) {
+            var overrides = limits.getDirectMaps();
+            var pathQuotas = overrides.get(directKey + LimitConfig.SEPARATE_KEY + path);
+            if (pathQuotas != null) {
+                return applyQuotas(new CounterKey(directKey, path), pathQuotas);
             }
-        } else if(CLIENT_TYPE.equalsIgnoreCase(type)) {
-            if (config.getClient() != null && config.getClient().directMaps.containsKey(keyWithPath)) {
-                rateLimit = config.getClient().directMaps.get(keyWithPath);
-                mapKey = keyWithPath;
-            } else if (config.getClient() != null && config.getClient().directMaps.containsKey(directKey)) {
-                rateLimit = config.getClient().directMaps.get(directKey);
-            } else {
-                rateLimit = config.getRateLimit();
-                Map<TimeUnit, Map<Long, AtomicLong>> directMap = new ConcurrentHashMap<>();
-                synchronized(this) {
-                    this.config.getRateLimit().forEach(i->{
-                        directMap.put(i.getUnit(), new ConcurrentHashMap<>());
-                    });
-                    directTimeMap.put(mapKey, directMap);
-                }
-            }
-        } else {
-            if (config.getUser() != null && config.getUser().directMaps.containsKey(keyWithPath)) {
-                rateLimit = config.getUser().directMaps.get(keyWithPath);
-                mapKey = keyWithPath;
-            } else if (config.getUser() != null && config.getUser().directMaps.containsKey(directKey)) {
-                rateLimit = config.getUser().directMaps.get(directKey);
-            } else {
-                rateLimit = config.getRateLimit();
-                Map<TimeUnit, Map<Long, AtomicLong>> directMap = new ConcurrentHashMap<>();
-                synchronized(this) {
-                    this.config.getRateLimit().forEach(i->{
-                        directMap.put(i.getUnit(), new ConcurrentHashMap<>());
-                    });
-                    directTimeMap.put(mapKey, directMap);
-                }
+            var keyQuotas = overrides.get(directKey);
+            if (keyQuotas != null) {
+                return applyQuotas(new CounterKey(directKey, null), keyQuotas);
             }
         }
-        localTimeMap = directTimeMap.get(mapKey);
-        synchronized(this) {
-            for (LimitQuota limitQuota: rateLimit) {
-                Map<Long, AtomicLong> timeMap =  localTimeMap.get(limitQuota.getUnit());
-                if (timeMap.isEmpty()) {
-                    timeMap.put(currentTimeWindow, new AtomicLong(1L));
-                    return new RateLimitResponse(true, null);
-                } else {
-                    Long countInOverallTime = removeOldEntriesForUser(currentTimeWindow, timeMap, limitQuota.getUnit());
-                    if (countInOverallTime < limitQuota.getValue()) {
-                        //Handle new time windows
-                        Long newCount = timeMap.getOrDefault(currentTimeWindow, new AtomicLong(0)).longValue() + 1;
-                        timeMap.put(currentTimeWindow, new AtomicLong(newCount));
-                        logger.debug("CurrentTimeWindow:" + currentTimeWindow +" Result:true "+ " Count:"+countInOverallTime);
-                        return new RateLimitResponse(true, null);
-                    } else {
-                        String reset = getRateLimitReset(currentTimeWindow, timeMap, limitQuota);
-                        return new RateLimitResponse(false, buildHeaders(countInOverallTime, limitQuota, reset));
-                    }
-                }
-            }
-        }
-        return null;
+        return applyQuotas(new CounterKey(directKey, null), config.getRateLimit());
     }
 
-    /**
-     * Handle logic for Server type (key = server) rate limit
-     * @param path String
-     * @return RateLimitResponse rate limit response
-     */
     public RateLimitResponse isAllowByServer(String path) {
-        long currentTimeWindow = Instant.now().getEpochSecond();
-        Map<Long, AtomicLong> timeMap = lookupServerTimeMap(path);
-        if(timeMap == null) {
-            timeMap = new ConcurrentHashMap<>();
-            synchronized(this) {
-                serverTimeMap.put(path, timeMap);
-            }
-        }
-        LimitQuota limitQuota = config.getServer() != null ? lookupLimitQuota(path) : null;
-        if(limitQuota == null) {
-            limitQuota = this.config.getRateLimit().get(0);
-        }
-        synchronized(this) {
-            if (timeMap.isEmpty()) {
-                timeMap.put(currentTimeWindow, new AtomicLong(1L));
-            } else {
-                Long countInOverallTime = removeOldEntriesForUser(currentTimeWindow, timeMap, limitQuota.getUnit());
-                if (countInOverallTime < limitQuota.getValue()) {
-                    //Handle new time windows
-                    Long newCount = timeMap.getOrDefault(currentTimeWindow, new AtomicLong(0)).longValue() + 1;
-                    timeMap.put(currentTimeWindow, new AtomicLong(newCount));
-                    logger.debug("CurrentTimeWindow:" + currentTimeWindow +" Result:true "+ " Count:"+countInOverallTime);
-                    return new RateLimitResponse(true, null);
-                } else {
-                    String reset = getRateLimitReset(currentTimeWindow, timeMap, limitQuota);
-                    return new RateLimitResponse(false, buildHeaders(countInOverallTime, limitQuota, reset));
+        if (config.getServer() != null) {
+            for (var entry : config.getServer().entrySet()) {
+                if (path.startsWith(entry.getKey())) {
+                    return applyQuotas(new CounterKey(null, entry.getKey()), List.of(entry.getValue()));
                 }
             }
         }
+        // Unmatched paths share the server default.
+        return applyQuotas(new CounterKey(null, null), config.getRateLimit());
+    }
+
+    // Check and charge all windows atomically. A rejected request consumes no quota.
+    private synchronized RateLimitResponse applyQuotas(CounterKey key, List<LimitQuota> quotas) {
+        long now = epochSecond.getAsLong();
+        if (now >= nextCleanup) {
+            counters.values().removeIf(value -> value.expiresAt <= now);
+            nextCleanup = now + TimeUnit.MINUTES.toSeconds(1);
+        }
+        Counters current = counters.computeIfAbsent(key, ignored -> new Counters());
+        for (LimitQuota quota : quotas) {
+            TimeUnit unit = quota.getUnit();
+            long seconds = unit.toSeconds(1);
+            Window window = current.windows.computeIfAbsent(unit, ignored -> new Window());
+            window.expire(now - seconds);
+            if (window.count >= quota.getValue()) {
+                long reset = window.buckets.isEmpty() ? seconds : window.buckets.firstKey() + seconds - now;
+                return new RateLimitResponse(false, buildHeaders(window.count, quota, reset + "s"));
+            }
+        }
+        // Multiple limits for the same unit share one count.
+        current.windows.forEach((unit, window) -> {
+            window.record(now);
+            current.expiresAt = Math.max(current.expiresAt, now + unit.toSeconds(1));
+        });
         return new RateLimitResponse(true, null);
-    }
-
-    private Map<Long, AtomicLong> lookupServerTimeMap(String path) {
-        String prefix = null;
-        for(String s: serverTimeMap.keySet()) {
-            if(path.startsWith(s)) {
-                prefix = s;
-                break;
-            }
-        }
-        if(prefix == null) {
-            return null;
-        } else {
-            return serverTimeMap.get(prefix);
-        }
-
-    }
-
-    private LimitQuota lookupLimitQuota(String path) {
-        String prefix = null;
-        for(String s: this.config.getServer().keySet()) {
-            if(path.startsWith(s)) {
-                prefix = s;
-                break;
-            }
-        }
-        if(prefix == null) {
-            return null;
-        } else {
-            return this.config.getServer().get(prefix);
-        }
-    }
-
-    private String getRateLimitReset(Long currentTimeWindow, Map<Long, AtomicLong> timeMap,  LimitQuota limitQuota) {
-        String res = null;
-        if (TimeUnit.SECONDS.equals(limitQuota.getUnit())){
-            res = "1s";
-        } else {
-            Optional<Long> firstKey = timeMap.keySet().stream().findFirst();
-            long reset = getWindow(limitQuota.getUnit()) + firstKey.get() - currentTimeWindow;
-            res = reset + "s";
-        }
-        return res;
     }
 
     private Map<String, String> buildHeaders(Long countInOverallTime, LimitQuota limitQuota, String reset) {
@@ -313,32 +207,4 @@ public class RateLimiter {
 
         return headers;
     }
-
-    private  long removeOldEntriesForUser( long currentTimeWindow, Map<Long, AtomicLong> timeWindowVSCountMap, TimeUnit unit)
-    {
-        List <Long> oldEntriesToBeDeleted=new ArrayList<>();
-        long overallCount=0L;
-        for (Long timeWindow : timeWindowVSCountMap.keySet()) {
-            //Mark old entries (Entries older than the oldest valid time window within the time limit) for deletion
-            if ((currentTimeWindow - timeWindow) >= getWindow(unit))
-                oldEntriesToBeDeleted.add(timeWindow);
-            else
-                overallCount+=timeWindowVSCountMap.get(timeWindow).longValue();
-        }
-        timeWindowVSCountMap.keySet().removeAll(oldEntriesToBeDeleted);
-        return overallCount;
-    }
-
-    private int getWindow(TimeUnit unit) {
-        if (TimeUnit.DAYS.equals(unit)) {
-            return 24*60*60;
-        } else if (TimeUnit.HOURS.equals(unit)) {
-            return 60*60;
-        } else if (TimeUnit.MINUTES.equals(unit)) {
-            return 60;
-        } else {
-            return 1;
-        }
-    }
-
 }

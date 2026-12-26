@@ -1,0 +1,4 @@
+enabled: true
+key: address
+rateLimit: 10/m
+addressKeyResolver: java.lang.String

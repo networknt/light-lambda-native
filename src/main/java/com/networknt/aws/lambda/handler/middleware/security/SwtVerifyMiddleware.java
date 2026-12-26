@@ -41,6 +41,11 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
     private volatile String configName = SecurityConfig.CONFIG_NAME;
     private final SecurityConfig config;
 
+    SwtVerifyMiddleware(SecurityConfig config, SwtVerifier verifier) {
+        this.config = config;
+        this.swtVerifier = verifier;
+    }
+
     public SwtVerifyMiddleware() {
         config = SecurityConfig.load(configName);
         swtVerifier = new SwtVerifier(config);
@@ -78,6 +83,9 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
     public Status handleSwt(LightLambdaExchange exchange, String reqPath, List<String> jwkServiceIds) {
         Map<String, Object> auditInfo = null;
         Map<String, String> headerMap = exchange.getRequest().getHeaders();
+        if (headerMap == null) {
+            return new Status(STATUS_MISSING_AUTH_TOKEN);
+        }
         Optional<String> optionalAuth = MapUtil.getValueIgnoreCase(headerMap, HeaderKey.AUTHORIZATION);
 
         LOG.trace("reqPath = {} and headerMap = {}", reqPath, headerMap.isEmpty() ? "empty" : headerMap.toString());
@@ -93,13 +101,9 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                 LOG.debug("SwtVerifyMiddleware.execute ends with an error.");
                 return new Status(STATUS_INVALID_AUTH_TOKEN);
             } else {
-                if (LOG.isTraceEnabled() && authorization.length() > 10)
-                    LOG.trace("Authorization header = " + authorization.substring(0, 10));
-
                 authorization = this.getScopeToken(authorization, headerMap);
                 String swt = SwtVerifier.getTokenFromAuthorization(authorization);
                 if (swt != null) {
-                    LOG.trace("parsed swt from authorization = {}", swt.substring(0, 10));
                     Optional<String> optionalSwtClientId = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientIdHeader());
                     Optional<String> optionalSwtClientSecret = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientSecretHeader());
 
@@ -155,22 +159,16 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                             return status;
                         }
                     }
-                    // pass through claims through request headers after verification is done.
-                    if (config.getPassThroughClaims() != null && !config.getPassThroughClaims().isEmpty()) {
+                    ClaimHeaders.apply(exchange.getRequest(), config.getPassThroughClaims(), key -> {
                         try {
-                            for (Map.Entry<String, String> entry : config.getPassThroughClaims().entrySet()) {
-                                String key = entry.getKey();
-                                String header = entry.getValue();
-                                Field field = tokenInfo.getClass().getDeclaredField(key);
-                                field.setAccessible(true);
-                                Object value = field.get(tokenInfo);
-                                LOG.trace("pass through header {} with value {}", header, value);
-                                headerMap.put(header, value.toString());
-                            }
-                        } catch (Exception e) {
-                            LOG.error("Exception:", e);
+                            Field field = tokenInfo.getClass().getDeclaredField(key);
+                            field.setAccessible(true);
+                            return field.get(tokenInfo);
+                        } catch (ReflectiveOperationException e) {
+                            LOG.warn("Cannot read configured SWT claim {}", key, e);
+                            return null;
                         }
-                    }
+                    });
                     LOG.trace("complete SWT verification for request path = {}", exchange.getRequest().getPath());
                     LOG.debug("SwtVerifyMiddleware.execute ends.");
 
@@ -271,8 +269,6 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
      */
     protected Status hasValidSecondaryScopes(LightLambdaExchange exchange, String scopeSwt, List<String> secondaryScopes, String reqPath, List<String> jwkServiceIds, Map<String, Object> auditInfo) {
         if (scopeSwt != null) {
-            if (LOG.isTraceEnabled())
-                LOG.trace("start verifying scope token = " + scopeSwt.substring(0, 10));
             try {
                 Map<String, String> headerMap = exchange.getRequest().getHeaders();
                 Optional<String> optionalSwtClientId = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientIdHeader());
@@ -310,14 +306,12 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
         String returnToken = authorization;
         // in the gateway case, the authorization header might be a basic header for the native API or other authentication headers.
         // this will allow the Basic authentication be wrapped up with a JWT or SWT token between proxy client and proxy server for native.
-        if (returnToken != null && !returnToken.substring(0, 6).equalsIgnoreCase("Bearer")) {
+        if (returnToken != null && !returnToken.regionMatches(true, 0, "Bearer", 0, 6)) {
 
             // get the jwt token from the X-Scope-Token header in this case and allow the verification done with the secondary token.
             Optional<String> optionalScopeToken = MapUtil.getValueIgnoreCase(headerMap, SCOPE_TOKEN);
             if (optionalScopeToken.isPresent()) {
                 returnToken = optionalScopeToken.get();
-                if (LOG.isTraceEnabled() && returnToken.length() > 10)
-                    LOG.trace("The replaced authorization from X-Scope-Token header = " + returnToken.substring(0, 10));
             }
         }
         return returnToken;

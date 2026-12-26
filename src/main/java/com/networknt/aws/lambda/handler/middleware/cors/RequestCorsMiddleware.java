@@ -116,7 +116,7 @@ public class RequestCorsMiddleware implements MiddlewareHandler {
         responseHeaders.put(ACCESS_CONTROL_MAX_AGE, ONE_HOUR_IN_SECONDS);
         responseEvent.setHeaders(responseHeaders);
         responseEvent.setStatusCode(200);
-        exchange.setInitialResponse(responseEvent);
+        exchange.setDirectResponse(responseEvent);
         return new Status(SUC10200);
     }
 
@@ -146,7 +146,7 @@ public class RequestCorsMiddleware implements MiddlewareHandler {
     static boolean isCorsRequest(Map<String, String> requestHeaders) {
         // all cors request will have origin header regardless it is a preflight request
         // or normal request with method other than OPTIONS.
-        return MapUtil.getValueIgnoreCase(requestHeaders, ORIGIN).isPresent();
+        return requestHeaders != null && MapUtil.getValueIgnoreCase(requestHeaders, ORIGIN).isPresent();
     }
 
     static boolean isPreflightedRequest(String requestMethod) {
