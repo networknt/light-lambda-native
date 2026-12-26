@@ -6,6 +6,14 @@
 
 Check each protected prefix in `unified-security.yml`. Register its authentication handlers in `handler.yml` and enable them in their own configurations. Unified security now rejects requests when the first matching prefix disallows the supplied scheme, has no supported scheme, or requires a missing or disabled handler. List deliberately public paths in `anonymousPrefixes`. See [#227](https://github.com/networknt/light-lambda-native/issues/227).
 
+- Request paths that contain a `.` or `..` segment are rejected with HTTP 400 (`ERR10099`), including encoded forms and segments with path parameters. Previously, such a path could match one rule here and reach a path with a different rule on the backend. Names that only contain dots, such as `/.well-known` and `/file.txt`, are not affected.
+- Anonymous prefixes now match whole path segments. `/health` allows `/health` and `/health/live`, but `/healthcare` needs its own rule. Empty entries no longer make every path anonymous. A trailing slash still matches descendants, and `/` still permits every path.
+- Each path that requires an API key through unified security needs a matching entry in `apikey.yml`. The standalone API key handler still skips unconfigured paths.
+- Client-sent headers named by `security.passThroughClaims` are removed before authentication, including on anonymous, Basic and API key requests. Check any downstream dependencies on client-supplied values before upgrading.
+- **Startup fails if an enabled policy sets `hmacProfile`**, because HMAC isn't supported here. Previously, the setting was ignored and requests were accepted without the signature.
+
+The standalone JWT and SWT handlers also remove those headers on skipped requests, and no longer skip verification for a path with a dot segment. See [#230](https://github.com/networknt/light-lambda-native/issues/230).
+
 ### Upgrade warning for duplicate routes
 
 Check `handler.yml` and sourced endpoints before upgrading. HTTP methods now match regardless of case, so a route configured with `GET` can take over requests that previously used the default chain. If the same path appears under both `GET` and `get`, **startup fails when the later path lacks a leading slash**. When the later path starts with `/`, startup logs a warning and keeps the first chain. Consolidate duplicates and keep all required handlers in the surviving chain. See [#201](https://github.com/networknt/light-lambda-native/issues/201).

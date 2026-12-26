@@ -14,21 +14,30 @@ final class ClaimHeaders {
         if (mappings == null || mappings.isEmpty()) {
             return;
         }
-        var headers = new HashMap<>(request.getHeaders());
-        var multi = request.getMultiValueHeaders() == null ? null : new HashMap<>(request.getMultiValueHeaders());
         // A mapped name belongs to the verifier even when the token omits the claim.
-        for (String name : mappings.values()) {
-            headers.keySet().removeIf(name::equalsIgnoreCase);
-            if (multi != null) {
-                multi.keySet().removeIf(name::equalsIgnoreCase);
-            }
-        }
+        clear(request, mappings);
+        var headers = request.getHeaders();
         mappings.forEach((claim, name) -> {
             Object value = claimValue.apply(claim);
             if (value != null) {
                 headers.put(name, value.toString());
             }
         });
+    }
+
+    /** Remove client-sent copies of the mapped headers. The event can hold immutable maps, so replace them. */
+    static void clear(APIGatewayProxyRequestEvent request, Map<String, String> mappings) {
+        if (mappings == null || mappings.isEmpty()) {
+            return;
+        }
+        var headers = request.getHeaders() == null ? new HashMap<String, String>() : new HashMap<>(request.getHeaders());
+        var multi = request.getMultiValueHeaders() == null ? null : new HashMap<>(request.getMultiValueHeaders());
+        for (String name : mappings.values()) {
+            headers.keySet().removeIf(header -> header.equalsIgnoreCase(name));
+            if (multi != null) {
+                multi.keySet().removeIf(header -> header.equalsIgnoreCase(name));
+            }
+        }
         request.setHeaders(headers);
         request.setMultiValueHeaders(multi);
     }
