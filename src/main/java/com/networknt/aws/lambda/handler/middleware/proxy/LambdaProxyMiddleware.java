@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.SdkBytes;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.async.SdkAsyncHttpClient;
@@ -22,12 +23,14 @@ import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.lambda.LambdaAsyncClient;
 import software.amazon.awssdk.services.lambda.model.InvokeRequest;
+import software.amazon.awssdk.services.lambda.model.InvokeResponse;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -121,9 +124,18 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             LOG.trace("Function name: {}", functionName);
             var res = this.invokeFunction(this.client, functionName, exchange);
             if (res == null) {
-                return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
+                return backendFailure(functionName);
             }
-            var responseEvent = JsonMapper.fromJson(res, APIGatewayProxyResponseEvent.class);
+            if (res.functionError() != null) {
+                var metadata = res.responseMetadata();
+                LOG.error("Lambda function {} failed: functionError={}, requestId={}", functionName,
+                        res.functionError(), metadata == null ? null : metadata.requestId());
+                return backendFailure(functionName);
+            }
+            var responseEvent = parseResponse(functionName, res);
+            if (responseEvent == null) {
+                return backendFailure(functionName);
+            }
             LOG.trace("Response status: {} -- Body length: {}", responseEvent.getStatusCode(),
                     responseEvent.getBody() == null ? 0 : responseEvent.getBody().length());
             if (responseEvent.getIsBase64Encoded() == null && responseEvent.getBody() != null) {
@@ -191,7 +203,7 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
         return method.toLowerCase(Locale.ROOT);
     }
 
-    private String invokeFunction(
+    private InvokeResponse invokeFunction(
             final LambdaAsyncClient client,
             final String functionName,
             final LightLambdaExchange exchange
@@ -205,10 +217,10 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
                     .payload(payload)
                     .build();
             long startTime = System.nanoTime();
-            CompletableFuture<String> futureResponse = client.invoke(request)
+            CompletableFuture<InvokeResponse> futureResponse = client.invoke(request)
                     .thenApply(res -> {
                         this.optionalMetricsInject(startTime, exchange);
-                        return res.payload().asUtf8String();
+                        return res;
                     });
             return futureResponse.get();
         } catch (ExecutionException | CompletionException | SdkException e) {
@@ -216,6 +228,26 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
         } catch (InterruptedException e) {
             LOG.error("Lambda invocation interrupted for {}", functionName);
             Thread.currentThread().interrupt();
+        }
+        return null;
+    }
+
+    private static Status backendFailure(String functionName) {
+        Status status = new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
+        status.setStatusCode(502);
+        return status;
+    }
+
+    private static APIGatewayProxyResponseEvent parseResponse(String functionName, InvokeResponse response) {
+        try {
+            var event = JsonMapper.fromJson(response.payload().asUtf8String(), APIGatewayProxyResponseEvent.class);
+            if (event != null && event.getStatusCode() != null) {
+                return event;
+            }
+            LOG.error("Invalid Lambda response from {}: missing response or statusCode", functionName);
+        } catch (RuntimeException e) {
+            // Deserialization errors can quote the response body.
+            LOG.error("Invalid Lambda response from {}: {}", functionName, causeTypes(e));
         }
         return null;
     }
@@ -230,9 +262,21 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             var details = aws.awsErrorDetails();
             LOG.error("Lambda invocation failed for {}: {}, AWS error code={}, HTTP status={}",
                     functionName, type, details == null ? null : details.errorCode(), aws.statusCode());
+        } else if (failure instanceof SdkClientException) {
+            LOG.error("Lambda invocation failed for {}: {}", functionName, causeTypes(failure));
         } else {
             LOG.error("Lambda invocation failed for {}: {}", functionName, type);
         }
+    }
+
+    private static String causeTypes(Throwable failure) {
+        var types = new StringJoiner(" > ");
+        // Bound traversal even for cyclic exception chains.
+        for (int depth = 0; failure != null && depth < 8; depth++) {
+            types.add(failure.getClass().getSimpleName());
+            failure = failure.getCause();
+        }
+        return types.toString();
     }
 
     @Override

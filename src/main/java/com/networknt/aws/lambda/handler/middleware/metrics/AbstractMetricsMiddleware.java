@@ -2,7 +2,6 @@ package com.networknt.aws.lambda.handler.middleware.metrics;
 
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.LightLambdaExchange;
-import com.networknt.config.JsonMapper;
 import com.networknt.metrics.JVMMetricsDbReporter;
 import com.networknt.metrics.MetricsConfig;
 import com.networknt.metrics.TimeSeriesDbSender;
@@ -77,7 +76,6 @@ public abstract class AbstractMetricsMiddleware implements MiddlewareHandler {
      */
     public void injectMetrics(LightLambdaExchange exchange, long startTime, String metricsName, String endpoint) {
         Map<String, Object> auditInfo = (Map<String, Object>)exchange.getAttachment(AUDIT_ATTACHMENT_KEY);
-        LOG.trace("auditInfo = {}", auditInfo);
 
         Map<String, String> tags = new HashMap<>();
         if (auditInfo != null) {
@@ -88,7 +86,6 @@ public abstract class AbstractMetricsMiddleware implements MiddlewareHandler {
                 tags.put(Constants.ENDPOINT_STRING, (String) auditInfo.get(Constants.ENDPOINT_STRING));
             }
             String clientId = auditInfo.get(Constants.CLIENT_ID_STRING) != null ? (String) auditInfo.get(Constants.CLIENT_ID_STRING) : "unknown";
-            LOG.trace("clientId = {}", clientId);
             tags.put("clientId", clientId);
             // scope client id will only be available if two token is used. For example, authorization code flow.
             if (config.isSendScopeClientId()) {
@@ -106,11 +103,9 @@ public abstract class AbstractMetricsMiddleware implements MiddlewareHandler {
                         Matcher matcher = pattern.matcher(issuer);
                         if (matcher.find()) {
                             String iss = matcher.group(1);
-                            LOG.trace("Extracted issuer {} from Original issuer {] is sent.", iss, issuer);
                             tags.put("issuer", iss != null ? iss : "unknown");
                         }
                     } else {
-                        LOG.trace("Original issuer {} is sent.", issuer);
                         tags.put("issuer", issuer);
                     }
                 }
@@ -134,7 +129,6 @@ public abstract class AbstractMetricsMiddleware implements MiddlewareHandler {
         metricName = metricName.tagged(tags);
         long time = System.nanoTime() - startTime;
         registry.getOrAdd(metricName, MetricRegistry.MetricBuilder.TIMERS).update(time, TimeUnit.NANOSECONDS);
-        if(LOG.isTraceEnabled())
-            LOG.trace("metricName = {} commonTags = {} tags = {}", metricName, JsonMapper.toJson(commonTags), JsonMapper.toJson(tags));
+        LOG.trace("Recorded metric {}", metricsName);
     }
 }
