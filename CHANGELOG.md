@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-- HTTP methods in `handler.yml` and sourced endpoints now match regardless of case. Requests that previously fell back to the default chain for routes such as `method: GET` now run the configured chain. Check for duplicate routes before upgrading. For the same path, `GET` and `get` now count as duplicates. If the later path starts with `/`, startup logs a warning and keeps the first chain. Otherwise startup fails. See [#201](https://github.com/networknt/light-lambda-native/issues/201).
+### Upgrade warning for duplicate routes
+
+Check `handler.yml` and sourced endpoints before upgrading. HTTP methods now match regardless of case, so a route configured with `GET` can take over requests that previously used the default chain. If the same path appears under both `GET` and `get`, **startup fails when the later path lacks a leading slash**. When the later path starts with `/`, startup logs a warning and keeps the first chain. Consolidate duplicates and keep all required handlers in the surviving chain. See [#201](https://github.com/networknt/light-lambda-native/issues/201).
+
+### Fixed
+
+- Routes with path variables no longer throw a `NullPointerException` when API Gateway omits the query string or path parameter map.
+- HTTP method lookups use locale-independent case conversion, so `OPTIONS` matches OpenAPI operations and transformation rules under Turkish locales. See [#204](https://github.com/networknt/light-lambda-native/issues/204).
 
 ## [2.5.1](https://github.com/networknt/light-lambda-native/tree/2.5.1) (2026-11-21)
 

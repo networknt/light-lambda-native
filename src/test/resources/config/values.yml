@@ -168,6 +168,12 @@ cors.allowedMethods:
 
 # rule.yml
 rule.endpointRules:
+  /v1/pets@options:
+    res-tra:
+      - petstore-response-transformer
+  /v2/pets@options:
+    req-tra:
+      - petstore-request-validation
   /v1/pets@post:
     req-tra:
       - petstore-request-transformer
