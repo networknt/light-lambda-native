@@ -84,6 +84,9 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
     public Status handleJwt(LightLambdaExchange exchange, String pathPrefix, String reqPath, List<String> jwkServiceIds) {
         Map<String, Object> auditInfo = null;
         Map<String, String> headerMap = exchange.getRequest().getHeaders();
+        if (headerMap == null) {
+            return new Status(STATUS_MISSING_AUTH_TOKEN);
+        }
         Optional<String> optionalAuth = MapUtil.getValueIgnoreCase(headerMap, HeaderKey.AUTHORIZATION);
 
         if (LOG.isTraceEnabled())
