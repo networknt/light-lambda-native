@@ -6,6 +6,14 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.networknt.aws.lambda.LambdaContext;
+import com.networknt.aws.lambda.app.LambdaApp;
+import com.networknt.aws.lambda.app.LambdaStreamApp;
+import com.networknt.aws.lambda.handler.middleware.router.LambdaRouterMiddleware;
+import com.networknt.exception.ExpiredTokenException;
+import com.networknt.monad.Failure;
+import com.networknt.security.VerificationException;
+import com.networknt.status.Status;
+import com.sun.net.httpserver.HttpServer;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.chain.Chain;
 import com.networknt.aws.lambda.handler.middleware.token.TokenMiddleware;
@@ -31,8 +39,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.api.util.SetSystemProperty;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -61,7 +74,8 @@ class TokenPrivacyTest {
         events.start();
         root.addAppender(events);
         for (String name : List.of("com.networknt", JwtVerifyMiddleware.class.getName(),
-                SwtVerifyMiddleware.class.getName(), TokenMiddleware.class.getName())) {
+                SwtVerifyMiddleware.class.getName(), TokenMiddleware.class.getName(),
+                LambdaApp.class.getName(), LambdaStreamApp.class.getName(), LambdaRouterMiddleware.class.getName())) {
             var logger = (Logger) LoggerFactory.getLogger(name);
             levels.put(logger, logger.getLevel());
             logger.setLevel(Level.TRACE);
@@ -111,15 +125,124 @@ class TokenPrivacyTest {
                 || event.getLevel() == Level.DEBUG));
         for (var event : events.list) {
             String text = event.getFormattedMessage() + Arrays.deepToString(event.getArgumentArray());
-            for (String value : List.of("primary-pr", "scope-priv", "secret-first", "secret-last", API_KEY, "cached-priv", CLAIM)) {
+            for (String value : List.of("primary-pr", "scope-priv", "secret-first", "secret-last", API_KEY, "cached-priv", CLAIM, "private-body", "private-cookie", "private-header")) {
                 assertFalse(text.contains(value), () -> "Sensitive value in " + event.getLoggerName());
             }
             if (event.getLoggerName().equals(JwtVerifyMiddleware.class.getName())
                     || event.getLoggerName().equals(SwtVerifyMiddleware.class.getName())
-                    || event.getLoggerName().equals(TokenMiddleware.class.getName())) {
+                    || event.getLoggerName().equals(TokenMiddleware.class.getName())
+                    || event.getLoggerName().equals(LambdaRouterMiddleware.class.getName())
+                    || event.getLoggerName().equals(LambdaStreamApp.class.getName())) {
                 assertNull(event.getThrowableProxy());
             }
         }
+    }
+
+    private void assertDiagnostic(String... fragments) {
+        assertTrue(events.list.stream().filter(event -> event.getLevel() == Level.ERROR)
+                .map(ILoggingEvent::getFormattedMessage)
+                .anyMatch(message -> Arrays.stream(fragments).allMatch(message::contains)));
+    }
+
+    @Test
+    @SetSystemProperty(key = "light_4j_config_password", value = "light")
+    void applicationEntryPointsKeepRequestDataPrivate() throws Exception {
+        var request = exchange("Bearer " + PRIMARY).getRequest();
+        request.setPath("/health");
+        request.setHttpMethod("GET");
+        request.setBody("private-body");
+        var context = new LambdaContext("privacy");
+        var response = new LambdaApp().handleRequest(request, context);
+        assertNotNull(response);
+        var stream = new LambdaStreamApp();
+        var input = new ByteArrayInputStream(JsonMapper.toJson(request).getBytes(StandardCharsets.UTF_8));
+        stream.handleRequest(input, new ByteArrayOutputStream(), context);
+        stream.handleRequest(new ByteArrayInputStream("private-body".getBytes(StandardCharsets.UTF_8)),
+                new ByteArrayOutputStream(), context);
+        assertTrue(events.list.stream().anyMatch(event -> event.getLoggerName().equals(LambdaStreamApp.class.getName())
+                && event.getFormattedMessage().contains("Response status")));
+        assertPrivateLogs();
+    }
+
+    @Test
+    void routerKeepsResponseDataAndRejectedHeaderValuesPrivate() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", request -> {
+            try (request) {
+                byte[] body = "private-body".getBytes(StandardCharsets.UTF_8);
+                request.getResponseHeaders().set("Set-Cookie", "private-cookie");
+                request.sendResponseHeaders(200, body.length);
+                request.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        try {
+            var router = new LambdaRouterMiddleware() {
+                @Override
+                protected String resolveHost(String serviceId) {
+                    return "http://127.0.0.1:" + server.getAddress().getPort();
+                }
+            };
+            for (String method : List.of("GET", "POST")) {
+                var exchange = exchange(null);
+                var request = exchange.getRequest();
+                request.setHttpMethod(method);
+                request.setBody("fixture");
+                request.getHeaders().put(HeaderKey.SERVICE_ID, "fixture-service");
+                assertEquals(200, router.execute(exchange).getStatusCode());
+                assertEquals("private-body", exchange.getResponse().getBody());
+
+                var invalid = exchange(null);
+                invalid.getRequest().setHttpMethod(method);
+                invalid.getRequest().setBody("fixture");
+                invalid.getRequest().getHeaders().put(HeaderKey.SERVICE_ID, "fixture-service");
+                invalid.getRequest().getHeaders().put("X-Invalid", "private-header\ninvalid");
+                assertEquals("ERR10089", router.execute(invalid).getCode());
+            }
+            assertPrivateLogs();
+            assertDiagnostic("fixture-service", "IllegalArgumentException");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void expiredAndUnknownKeyFailuresHaveSafeDiagnostics() {
+        var config = security(false);
+        var verifier = new JwtVerifier(config) {
+            @Override
+            public JwtClaims verifyJwt(String token, boolean ignoreExpiry, boolean isToken, String prefix,
+                                       String path, List<String> services) throws ExpiredTokenException {
+                if (PRIMARY.equals(token)) throw new ExpiredTokenException(token);
+                throw new VerificationException(token);
+            }
+        };
+        var middleware = new JwtVerifyMiddleware(config, verifier);
+        assertEquals("ERR10001", middleware.execute(exchange("Bearer " + PRIMARY)).getCode());
+        assertEquals("ERR10000", middleware.execute(exchange("Bearer " + SCOPE)).getCode());
+        assertPrivateLogs();
+        assertDiagnostic("primary", "expired");
+        assertDiagnostic("primary", "signing key");
+        var scopeStatus = middleware.hasValidSecondaryScopes(SCOPE, new java.util.ArrayList<>(), false,
+                null, PATH, null, new HashMap<>());
+        assertEquals("ERR10003", scopeStatus.getCode());
+        assertDiagnostic("scope", "signing key");
+        assertPrivateLogs();
+    }
+
+    @Test
+    void tokenAcquisitionFailureLogsOnlySafeDetails() {
+        var middleware = new TokenMiddleware("token_test") {
+            @Override
+            public Result<Jwt> getJwtToken(String serviceId) {
+                return Failure.of(new Status(401, null, "invalid_client", SECRET));
+            }
+        };
+        var exchange = exchange(null);
+        exchange.getRequest().getHeaders().put(HeaderKey.SERVICE_ID, "fixture-service");
+        assertEquals(401, middleware.execute(exchange).getStatusCode());
+        assertPrivateLogs();
+        assertDiagnostic("fixture-service", "401");
     }
 
     @Test
@@ -139,6 +262,7 @@ class TokenPrivacyTest {
         var status = middleware.execute(exchange("Bearer " + PRIMARY));
         assertEquals("ERR10003", status.getCode());
         assertPrivateLogs();
+        assertDiagnostic("scope", "codes");
     }
 
     @Test
@@ -156,6 +280,7 @@ class TokenPrivacyTest {
         var status = new JwtVerifyMiddleware(config, verifier).execute(exchange("Bearer " + PRIMARY));
         assertEquals("ERR10000", status.getCode());
         assertPrivateLogs();
+        assertDiagnostic("primary", String.valueOf(error.getErrorDetails().getFirst().getErrorCode()));
     }
 
     @Test
@@ -181,6 +306,7 @@ class TokenPrivacyTest {
         assertFalse(response.getBody().contains(SCOPE));
         assertFalse(response.getBody().contains(SECRET));
         assertPrivateLogs();
+        assertDiagnostic("Scope token verification failed", "IllegalStateException");
     }
 
     @Test

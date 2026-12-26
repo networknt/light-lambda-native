@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 
 /**
  * This is the entry point for the stream lambda function that is responsible for cross-cutting concerns for the business Lambda
@@ -26,21 +25,16 @@ import java.util.Locale;
  */
 public class LambdaStreamApp implements RequestStreamHandler {
     private static final Logger LOG = LoggerFactory.getLogger(LambdaStreamApp.class);
-    private static final String CONFIG_NAME = "lambda-proxy";
-    public static final LambdaAppConfig CONFIG = (LambdaAppConfig) Config.getInstance().getJsonObjectConfig(CONFIG_NAME, LambdaAppConfig.class);
+    public static final LambdaAppConfig CONFIG = LambdaAppConfig.load();
 
     public LambdaStreamApp() {
-        if (LOG.isInfoEnabled()) LOG.info("LambdaStreamProxy is constructed");
-        // Call the config load to register it only. This appId change doesn't support config reload as it is
-        // called only once here in the constructor.
-        LambdaAppConfig.load();
-        Handler.init();
+        LambdaApp.initialize();
+        LOG.info("LambdaStreamApp is constructed");
     }
 
     @Override
     public void handleRequest(InputStream inputStream, OutputStream outputStream, Context context) throws IOException {
         String text = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
-        if(LOG.isDebugEnabled()) LOG.debug("Lambda CCC --start with request: {}", text);
         // try to convert the input text into APIGatewayProxyRequestEvent
         try {
             APIGatewayProxyRequestEvent apiGatewayProxyRequestEvent = Config.getInstance().getMapper().readValue(text, APIGatewayProxyRequestEvent.class);
@@ -52,21 +46,16 @@ public class LambdaStreamApp implements RequestStreamHandler {
             final var exchange = new LightLambdaExchange(context, chain);
             exchange.setInitialRequest(apiGatewayProxyRequestEvent);
             exchange.executeChain();
-            APIGatewayProxyResponseEvent response = exchange.getResponse();
-            LOG.debug("Lambda CCC --end with response: {}", response);
+            APIGatewayProxyResponseEvent response = exchange.getFinalizedResponse(false);
+            LOG.debug("Response status: {} -- Body length: {}", response.getStatusCode(),
+                    response.getBody() == null ? 0 : response.getBody().length());
             return;
 
         } catch (Exception e) {
-            if(LOG.isDebugEnabled()) LOG.debug("Exception:", e);
+            LOG.debug("Stream request failed: {}", e.getClass().getSimpleName());
             // this is a real stream body, and we need to use the default chain.
             Chain chain = Handler.getDefaultChain();
             final var exchange = new LightLambdaExchange(context, chain);
-
-//            exchange.setRequest(apiGatewayProxyRequestEvent);
-//            exchange.executeChain();
-//            APIGatewayProxyResponseEvent response = exchange.getResponse();
-//            LOG.debug("Lambda CCC --end with response: {}", response);
-//            return response;
 
         }
     }

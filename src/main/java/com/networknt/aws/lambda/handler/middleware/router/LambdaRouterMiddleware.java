@@ -10,7 +10,6 @@ import com.networknt.aws.lambda.handler.middleware.metrics.AbstractMetricsMiddle
 import com.networknt.utility.MapUtil;
 import com.networknt.cluster.Cluster;
 import com.networknt.config.Config;
-import com.networknt.config.JsonMapper;
 import com.networknt.handler.config.UrlRewriteRule;
 import com.networknt.http.client.HttpClientRequest;
 import com.networknt.http.client.HttpMethod;
@@ -120,11 +119,11 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                                 metricsMiddleware.injectMetrics(exchange, startTime, config.getMetricsName(), null);
                             }
                         }
-                        if (LOG.isTraceEnabled())
-                            LOG.trace("Response: {}", JsonMapper.toJson(res));
+                        LOG.trace("Response status: {} -- Body length: {}", res.getStatusCode(),
+                                res.getBody() == null ? 0 : res.getBody().length());
                         exchange.setDirectResponse(res);
                     } catch (Exception e) {
-                        LOG.error("Exception:", e);
+                        LOG.error("Routing to service {} failed: {}", serviceId, e.getClass().getSimpleName());
                         return new Status(FAILED_TO_INVOKE_SERVICE, host + targetPath);
                     }
                 } else if ("post".equalsIgnoreCase(method) || "put".equalsIgnoreCase(method)
@@ -150,11 +149,11 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                                 metricsMiddleware.injectMetrics(exchange, startTime, config.getMetricsName(), null);
                             }
                         }
-                        if (LOG.isTraceEnabled())
-                            LOG.trace("Response: {}", JsonMapper.toJson(res));
+                        LOG.trace("Response status: {} -- Body length: {}", res.getStatusCode(),
+                                res.getBody() == null ? 0 : res.getBody().length());
                         exchange.setDirectResponse(res);
                     } catch (Exception e) {
-                        LOG.error("Exception:", e);
+                        LOG.error("Routing to service {} failed: {}", serviceId, e.getClass().getSimpleName());
                         return new Status(FAILED_TO_INVOKE_SERVICE, host + targetPath);
                     }
                 } else {

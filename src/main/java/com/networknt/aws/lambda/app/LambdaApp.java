@@ -31,6 +31,10 @@ public class LambdaApp implements RequestHandler<APIGatewayProxyRequestEvent, AP
     private static LambdaAppConfig config;
     private static final AtomicBoolean appInitialized = new AtomicBoolean(false);
     public LambdaApp() {
+        initialize();
+    }
+
+    static void initialize() {
         if (appInitialized.compareAndSet(false, true)) {
             config = LambdaAppConfig.load();
             Handler.init();
@@ -46,7 +50,6 @@ public class LambdaApp implements RequestHandler<APIGatewayProxyRequestEvent, AP
         if (LOG.isDebugEnabled()) {
             LOG.debug("file.encoding: {}", Charset.defaultCharset().displayName());
             LOG.debug("native.encoding: {}", System.getProperty("native.encoding"));
-            LOG.debug("Lambda CCC --start with request: {}", request);
         }
 
         var requestPath = request.getPath();
@@ -78,7 +81,8 @@ public class LambdaApp implements RequestHandler<APIGatewayProxyRequestEvent, AP
             response.setIsBase64Encoded(true);
         }
 
-        LOG.debug("Lambda CCC --end with response: {}", response);
+        LOG.debug("Response status: {} -- Body length: {}", response.getStatusCode(),
+                response.getBody() == null ? 0 : response.getBody().length());
         return response;
     }
 

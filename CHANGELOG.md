@@ -36,6 +36,8 @@ Before upgrading, search production logs for exceptions from `RequestTransformer
 
 ### Fixed
 
+- The bundled Logback configuration now defaults to INFO for `com.networknt`. Lambda entry points, routing and proxy diagnostics omit request and response payloads and headers. Audit traces omit header values. JWT failures report the token role and numeric validation codes where available. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
+
 - JWT, SWT and client credentials middleware keep request headers, tokens, claims and client secrets out of diagnostic logs. Scope token verification failures return a fixed error description. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
 
 - JWT and SWT pass-through headers come only from verified claims. Client-supplied copies are removed from both header maps even when a claim is missing.

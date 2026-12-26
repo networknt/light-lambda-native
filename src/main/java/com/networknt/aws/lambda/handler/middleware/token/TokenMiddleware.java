@@ -75,9 +75,11 @@ public class TokenMiddleware implements MiddlewareHandler {
             String serviceId = optionalServiceId.get();
             Result<Jwt> result = getJwtToken(serviceId);
             if(result.isFailure()) {
-                LOG.error("Cannot populate or renew jwt for client credential grant type: {}", result.getError().getCode());
+                Status error = result.getError();
+                LOG.error("Client credentials request failed for serviceId {}: status={}, code={}",
+                        serviceId, error.getStatusCode(), error.getCode());
                 LOG.debug("TokenMiddleware.execute ends with an error.");
-                return result.getError();
+                return error;
             } else {
                 Jwt cachedJwt = result.getResult();
                 // check if there is a bear token in the authorization header in the request. If there

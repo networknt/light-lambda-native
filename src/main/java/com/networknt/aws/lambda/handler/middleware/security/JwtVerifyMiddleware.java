@@ -18,6 +18,7 @@ import com.networknt.status.Status;
 import com.networknt.utility.Constants;
 import org.jose4j.jwt.JwtClaims;
 import org.jose4j.jwt.MalformedClaimException;
+import org.jose4j.jwt.consumer.ErrorCodeValidator;
 import org.jose4j.jwt.consumer.InvalidJwtException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -188,22 +189,22 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                     } catch (InvalidJwtException e) {
 
                         // only log it and unauthorized is returned.
-                        LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
+                        LOG.error("primary JWT verification failed: codes={}", errorCodes(e));
                         LOG.debug("JwtVerifyHandler.execute ends with an error.");
                         return new Status(STATUS_INVALID_AUTH_TOKEN);
 
                     } catch (ExpiredTokenException e) {
-                        LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
+                        LOG.error("primary JWT verification failed: expired");
                         LOG.debug("JwtVerifyHandler.execute ends with an error.");
                         return new Status(STATUS_AUTH_TOKEN_EXPIRED);
 
                     } catch (MalformedClaimException e) {
-                        LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
+                        LOG.error("primary JWT verification failed: malformed claim");
                         LOG.debug("JwtVerifyHandler.execute ends with an error.");
                         return new Status(STATUS_INVALID_AUTH_TOKEN);
 
                     } catch (VerificationException e) {
-                        LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
+                        LOG.error("primary JWT verification failed: missing signing key");
                         LOG.debug("JwtVerifyHandler.execute ends with an error.");
                         return new Status(STATUS_INVALID_AUTH_TOKEN);
 
@@ -214,6 +215,10 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                 }
             }
         }
+    }
+
+    private static List<Integer> errorCodes(InvalidJwtException error) {
+        return error.getErrorDetails().stream().map(ErrorCodeValidator.Error::getErrorCode).toList();
     }
 
     /**
@@ -277,14 +282,17 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                 auditInfo.put(Constants.SCOPE_CLIENT_ID_STRING, scopeClaims.getStringClaimValue(Constants.CLIENT_ID_STRING));
                 auditInfo.put(Constants.ACCESS_CLAIMS, scopeClaims);
             } catch (InvalidJwtException e) {
-                LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
+                LOG.error("scope JWT verification failed: codes={}", errorCodes(e));
                 return new Status(STATUS_INVALID_SCOPE_TOKEN);
             } catch (MalformedClaimException e) {
-                LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
+                LOG.error("scope JWT verification failed: malformed claim");
                 return new Status(STATUS_INVALID_AUTH_TOKEN);
             } catch (ExpiredTokenException e) {
-                LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
+                LOG.error("scope JWT verification failed: expired");
                 return new Status(STATUS_SCOPE_TOKEN_EXPIRED);
+            } catch (VerificationException e) {
+                LOG.error("scope JWT verification failed: missing signing key");
+                return new Status(STATUS_INVALID_SCOPE_TOKEN);
             }
         }
         return null;
@@ -348,7 +356,7 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
                         }
                     }
                 } catch (MalformedClaimException e) {
-                    LOG.error("JWT verification failed: {}", e.getClass().getSimpleName());
+                    LOG.error("primary JWT verification failed: malformed claim");
                     return new Status(STATUS_INVALID_AUTH_TOKEN);
                 }
                 if (!matchedScopes(primaryScopes, specScopes)) {
