@@ -10,6 +10,13 @@ public interface LambdaHandler {
 
     Status execute(final LightLambdaExchange exchange);
 
+    enum Phase { REQUEST, AUDIT, RESPONSE }
+
+    /** Only audit and response handlers run after a request handler supplies a direct reply. */
+    default Phase phase() {
+        return Phase.REQUEST;
+    }
+
     /**
      *
      * Indicate if this handler is enabled or not.
