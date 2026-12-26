@@ -138,7 +138,7 @@ public class Handler {
      * Add a PathChain (having a non-null path) to the handler data structures.
      */
     private static void addPathChain(PathChain pathChain) {
-        var method = pathChain.getMethod();
+        var method = pathChain.getMethod().toLowerCase(Locale.ROOT);
         // Use a random integer as the id for a given path.
         int randInt = new Random().nextInt();
 
@@ -269,7 +269,7 @@ public class Handler {
         var requestPath = apiGatewayProxyRequestEvent.getPath();
         var requestMethod = apiGatewayProxyRequestEvent.getHttpMethod();
         // Get the matcher corresponding to the current request type.
-        var pathTemplateMatcher = methodToMatcherMap.get(requestMethod.toLowerCase());
+        var pathTemplateMatcher = methodToMatcherMap.get(requestMethod.toLowerCase(Locale.ROOT));
         if (pathTemplateMatcher != null) {
             // Match the current request path to the configured paths.
             var result = pathTemplateMatcher.match(requestPath);

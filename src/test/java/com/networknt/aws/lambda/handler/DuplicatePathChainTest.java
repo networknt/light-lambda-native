@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.networknt.aws.lambda.handler.chain.Chain;
 import com.networknt.handler.config.EndpointSource;
 import com.networknt.handler.config.HandlerConfig;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.api.util.DefaultLocale;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
@@ -50,21 +52,43 @@ class DuplicatePathChainTest {
     }
 
     @ParameterizedTest
+    @DefaultLocale("tr-TR")
+    @CsvSource({"GET, GET", "GeT, get", "get, gEt", "OPTIONS, options", "OPTIONS, OPTIONS"})
+    void selectsConfiguredChainRegardlessOfMethodCase(String configured, String requested) {
+        config.getPaths().getFirst().setMethod(configured);
+        Handler.initPaths(config);
+        var request = new APIGatewayProxyRequestEvent()
+                .withPath("/users/42")
+                .withHttpMethod(requested)
+                .withPathParameters(new HashMap<>())
+                .withQueryStringParameters(new HashMap<>());
+        var chain = Handler.handlerListById.values().iterator().next();
+        assertSame(chain, Handler.getChain(request));
+        assertEquals("42", request.getPathParameters().get("id"));
+        assertNull(Handler.getChain(request.withHttpMethod("POST")));
+    }
+
+    @ParameterizedTest
     @CsvSource({
-            "/users/{id}, /users/{id}, false",
-            "users/{id}, /users/{id}, false",
-            "/users/{id}, users/{id}, true",
-            "users/{id}, users/{id}, true"
+            "/users/{id}, get, /users/{id}, get, false",
+            "users/{id}, get, /users/{id}, get, false",
+            "/users/{id}, get, users/{id}, get, true",
+            "users/{id}, get, users/{id}, get, true",
+            "/users/{id}, GET, /users/{id}, get, false",
+            "/users/{id}, get, users/{id}, GET, true"
     })
-    void duplicatePaths(String first, String second, boolean rejects) {
+    void duplicatePaths(String first, String firstMethod, String second, String secondMethod, boolean rejects) {
         config.getPaths().getFirst().setPath(first);
+        config.getPaths().getFirst().setMethod(firstMethod);
         Handler.initPaths(config);
         var matcher = Handler.methodToMatcherMap.get("get");
+        assertNotNull(matcher);
         var id = matcher.match("/users/42").getValue();
         var chain = Handler.handlerListById.get(id);
         assertNotNull(chain);
 
         config.getPaths().getFirst().setPath(second);
+        config.getPaths().getFirst().setMethod(secondMethod);
         if (rejects) {
             var error = assertThrows(RuntimeException.class, () -> Handler.initPaths(config));
             assertTrue(error.getMessage().contains("Cannot add path template"));
