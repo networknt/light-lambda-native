@@ -57,6 +57,8 @@ public final class LightLambdaExchange {
 
     // the exchange is complete
     private static final int FLAG_EXCHANGE_COMPLETE = 1 << 8;
+    private static final int FLAG_CHAIN_STOPPED = 1 << 9;
+    private static final int FLAG_DIRECT_RESPONSE = 1 << 10;
     private int state = INITIAL_STATE;
     private int statusCode = 200;
     private final Chain chain;
@@ -95,6 +97,34 @@ public final class LightLambdaExchange {
         this.response = response;
         this.statusCode = response.getStatusCode();
         this.state |= FLAG_RESPONSE_SET;
+    }
+
+    /** Skip further request processing and the backend, keeping audit and response handlers. */
+    public void setDirectResponse(APIGatewayProxyResponseEvent response) {
+        setInitialResponse(response);
+        this.state |= FLAG_DIRECT_RESPONSE;
+    }
+
+    public boolean hasDirectResponse() {
+        return stateHasAnyFlags(FLAG_DIRECT_RESPONSE);
+    }
+
+    /**
+     * Supply a terminal response, replacing any pending backend response.
+     * Completion listeners still run during normal response finalization.
+     */
+    public void endChainWithResponse(APIGatewayProxyResponseEvent response) {
+        if (stateHasAnyFlags(FLAG_CHAIN_EXECUTED | FLAG_RESPONSE_DONE | FLAG_EXCHANGE_COMPLETE)) {
+            throw LambdaExchangeStateException.invalidStateException(this.state,
+                    FLAG_CHAIN_EXECUTED | FLAG_RESPONSE_DONE | FLAG_EXCHANGE_COMPLETE);
+        }
+        this.statusCode = response.getStatusCode();
+        this.response = response;
+        this.state |= FLAG_RESPONSE_SET | FLAG_CHAIN_STOPPED;
+    }
+
+    public boolean isChainStopped() {
+        return stateHasAnyFlags(FLAG_CHAIN_STOPPED);
     }
 
     /**

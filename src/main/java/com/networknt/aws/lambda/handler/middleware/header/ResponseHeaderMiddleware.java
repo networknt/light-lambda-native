@@ -31,6 +31,11 @@ public class ResponseHeaderMiddleware extends HeaderMiddleware {
     }
 
     @Override
+    public Phase phase() {
+        return Phase.RESPONSE;
+    }
+
+    @Override
     public Status execute(LightLambdaExchange exchange) {
         LOG.trace("ResponseHeaderMiddleware.executeMiddleware starts.");
         APIGatewayProxyResponseEvent responseEvent = exchange.getResponse();

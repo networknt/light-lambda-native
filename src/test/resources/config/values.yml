@@ -168,6 +168,12 @@ cors.allowedMethods:
 
 # rule.yml
 rule.endpointRules:
+  /v1/pets/sequence@put:
+    req-tra: [petstore-request-transformer, sequence-first]
+    res-tra: [petstore-response-transformer, sequence-first]
+  /v1/pets/sequence@post:
+    req-tra: [sequence-first, sequence-second]
+    res-tra: [sequence-first, sequence-second]
   /v1/pets@options:
     res-tra:
       - petstore-response-transformer
@@ -184,6 +190,38 @@ rule.endpointRules:
       - petstore-request-validation
 
 rule.ruleBodies:
+  sequence-first:
+    ruleId: sequence-first
+    ruleType: req-tra
+    ruleName: Apply the first transformation
+    conditions:
+      - conditionId: sequence-path
+        propertyPath: requestPath
+        operatorCode: equals
+        index: 1
+        conditionValues:
+          - conditionValueId: path
+            conditionValue: /v1/pets/sequence
+    actions:
+      - actionId: sequence
+        actionClassName: com.networknt.aws.lambda.middleware.transformer.SequenceAction
+
+  sequence-second:
+    ruleId: sequence-second
+    ruleType: req-tra
+    ruleName: Apply the second transformation
+    conditions:
+      - conditionId: sequence-path
+        propertyPath: requestPath
+        operatorCode: equals
+        index: 1
+        conditionValues:
+          - conditionValueId: path
+            conditionValue: /v1/pets/sequence
+    actions:
+      - actionId: sequence
+        actionClassName: com.networknt.aws.lambda.middleware.transformer.SequenceAction
+
   petstore-request-transformer:
     ruleId: petstore-request-transformer
     hostId: N2CMw0HGQXeLvC1wBfln2A
