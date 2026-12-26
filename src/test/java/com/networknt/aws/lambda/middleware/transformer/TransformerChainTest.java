@@ -5,6 +5,9 @@ import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent
 import com.networknt.aws.lambda.LambdaContext;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.LambdaHandler;
+import com.networknt.aws.lambda.handler.middleware.audit.AuditMiddleware;
+import com.networknt.aws.lambda.handler.middleware.cors.ResponseCorsMiddleware;
+import com.networknt.aws.lambda.handler.middleware.header.ResponseHeaderMiddleware;
 import com.networknt.aws.lambda.handler.chain.Chain;
 import com.networknt.aws.lambda.handler.middleware.transformer.RequestTransformerMiddleware;
 import com.networknt.aws.lambda.handler.middleware.transformer.ResponseTransformerMiddleware;
@@ -19,11 +22,28 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TransformerChainTest {
     private boolean reachedNext;
+    private boolean audited;
 
     private LightLambdaExchange run(boolean response, String body) {
+        return run(response, body, "POST");
+    }
+
+    private LightLambdaExchange run(boolean response, String body, String method) {
         var chain = new Chain();
         chain.addChainable(response ? new ResponseTransformerMiddleware("reqtrans_test")
                 : new RequestTransformerMiddleware("reqtrans_test"));
+        if ("reply".equals(body)) {
+            chain.addChainable(new AuditMiddleware() {
+                @Override
+                public boolean isEnabled() { return true; }
+
+                @Override
+                public Status execute(LightLambdaExchange exchange) {
+                    audited = exchange.isRequestInProgress();
+                    return super.execute(exchange);
+                }
+            });
+        }
         chain.addChainable(new LambdaHandler() {
             public boolean isEnabled() { return true; }
 
@@ -37,19 +57,26 @@ class TransformerChainTest {
                 return successMiddlewareStatus();
             }
         });
+        if ("reply".equals(body)) {
+            chain.addChainable(new ResponseHeaderMiddleware());
+            chain.addChainable(new ResponseCorsMiddleware());
+        }
         chain.setFinalized(true);
         var exchange = new LightLambdaExchange(new LambdaContext("sequence"), chain);
-        var event = new APIGatewayProxyRequestEvent().withHttpMethod("POST")
+        var event = new APIGatewayProxyRequestEvent().withHttpMethod(method)
                 .withPath("/v1/pets/sequence").withBody(body);
         if ("existing".equals(body)) {
-            event.setHeaders(Map.of("Old", "obsolete", "Source", "request"));
+            event.setHeaders(Map.of("Old", "obsolete", "fIrSt", "stale", "Source", "request"));
+        }
+        if ("reply".equals(body)) {
+            event.setHeaders(Map.of("Origin", "https://example.com"));
         }
         exchange.setInitialRequest(event);
         if (response) {
             exchange.getFinalizedRequest(false);
             var backend = new APIGatewayProxyResponseEvent().withStatusCode(200).withBody(body);
             if ("existing".equals(body)) {
-                backend.setHeaders(Map.of("Old", "obsolete", "Source", "response"));
+                backend.setHeaders(Map.of("Old", "obsolete", "fIrSt", "stale", "Source", "response"));
             }
             exchange.setInitialResponse(backend);
         }
@@ -94,6 +121,15 @@ class TransformerChainTest {
         assertTrue(result.getBody().contains("ERR10001"));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void nonMatchingRuleDoesNotSkipLaterValidation(boolean response) {
+        // The first PUT rule matches only /v1/pets. The second matches /v1/pets/sequence.
+        var exchange = run(response, "reject", "PUT");
+        assertFalse(reachedNext);
+        assertEquals(401, exchange.getFinalizedResponse(false).getStatusCode());
+    }
+
     @Test
     void directResponseSkipsBackendWithoutFailing() {
         var exchange = run(false, "reply");
@@ -102,6 +138,10 @@ class TransformerChainTest {
         var result = exchange.getFinalizedResponse(false);
         assertEquals(202, result.getStatusCode());
         assertEquals("accepted", result.getBody());
+        assertTrue(audited);
+        assertTrue(exchange.isRequestComplete());
+        assertEquals("value3", result.getHeaders().get("key3"));
+        assertEquals("https://example.com", result.getHeaders().get("Access-Control-Allow-Origin"));
     }
 
     @ParameterizedTest

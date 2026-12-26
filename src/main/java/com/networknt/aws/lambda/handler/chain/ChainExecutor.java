@@ -1,6 +1,7 @@
 package com.networknt.aws.lambda.handler.chain;
 
 import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.LambdaHandler.Phase;
 import com.networknt.status.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,12 +22,19 @@ public class ChainExecutor {
         }
 
         for (var handler : chain.getChain()) {
+            if (exchange.hasDirectResponse() && handler.phase() == Phase.REQUEST) {
+                continue;
+            }
             if (!handler.isEnabled()) {
                 LOG.debug("Skipping disabled handler: {}", handler.getClass().getName());
                 continue;
             }
             Status status = null;
             try {
+                // The skipped backend would normally finalize the request after audit.
+                if (exchange.hasDirectResponse() && handler.phase() == Phase.RESPONSE && !exchange.isRequestComplete()) {
+                    exchange.getFinalizedRequest(false);
+                }
                 status = handler.execute(exchange);
                 exchange.updateExchangeStatus(status);
                 addChainableResult(status);

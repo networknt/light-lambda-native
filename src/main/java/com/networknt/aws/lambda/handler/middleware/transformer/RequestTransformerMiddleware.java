@@ -76,7 +76,7 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                     return validationError(result);
                 }
                 if (!(Boolean) result.get(RuleConstants.RESULT)) {
-                    break;
+                    continue;
                 }
                 if (result.containsKey("responseBody")) {
                     var response = new APIGatewayProxyResponseEvent()
@@ -84,7 +84,7 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                             .withStatusCode(Objects.requireNonNullElse((Integer) result.get("statusCode"), 200))
                             .withBody((String) result.get("responseBody"))
                             .withIsBase64Encoded(false);
-                    exchange.endChainWithResponse(response);
+                    exchange.setDirectResponse(response);
                     return successMiddlewareStatus();
                 }
                 if (result.containsKey("requestPath")) {

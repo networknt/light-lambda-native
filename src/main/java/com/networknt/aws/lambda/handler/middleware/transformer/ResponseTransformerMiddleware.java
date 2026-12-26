@@ -50,6 +50,11 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
     }
 
     @Override
+    public Phase phase() {
+        return Phase.RESPONSE;
+    }
+
+    @Override
     public Status execute(LightLambdaExchange exchange) {
         APIGatewayProxyRequestEvent request = exchange.getReadOnlyRequest();
         String path = request.getPath();
@@ -85,7 +90,7 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
                     return failResponse(exchange, validationError(result));
                 }
                 if (!(Boolean) result.get(RuleConstants.RESULT)) {
-                    break;
+                    continue;
                 }
                 if (result.get(RESPONSE_HEADERS) != null) {
                     response.setHeaders(applyHeaders(response.getHeaders(), (Map<String, Object>) result.get(RESPONSE_HEADERS)));

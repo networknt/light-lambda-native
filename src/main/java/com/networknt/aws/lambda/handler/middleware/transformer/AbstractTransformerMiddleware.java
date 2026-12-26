@@ -62,7 +62,10 @@ public abstract class AbstractTransformerMiddleware implements MiddlewareHandler
             remove.forEach(name -> MapUtil.delValueIgnoreCase(updated, name));
         }
         if (update != null) {
-            updated.putAll(update);
+            update.forEach((name, value) -> {
+                updated.keySet().removeIf(name::equalsIgnoreCase);
+                updated.put(name, value);
+            });
         }
         return updated;
     }

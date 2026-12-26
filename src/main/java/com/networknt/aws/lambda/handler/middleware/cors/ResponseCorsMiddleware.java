@@ -28,6 +28,11 @@ public class ResponseCorsMiddleware implements MiddlewareHandler {
 
 
     @Override
+    public Phase phase() {
+        return Phase.RESPONSE;
+    }
+
+    @Override
     public Status execute(LightLambdaExchange exchange) {
         if(LOG.isTraceEnabled()) LOG.trace("RequestCorsMiddleware.executeMiddleware starts.");
         CorsConfig config = CorsConfig.load();
