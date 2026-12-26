@@ -28,6 +28,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -76,7 +77,7 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                 String serviceId = serviceIdOptional.get();
                 var originalPath = requestEvent.getPath();
                 var targetPath = originalPath;
-                var method = requestEvent.getHttpMethod().toLowerCase();
+                var method = requestEvent.getHttpMethod().toLowerCase(Locale.ROOT);
                 LOG.debug("Request path: {} -- Request method: {} -- Start time: {}", originalPath, method,
                         System.currentTimeMillis());
                 // lookup the host from the serviceId

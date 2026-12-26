@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -64,11 +65,10 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                     LOG.error("endpointRules is null");
                 } else {
                     // need to get the rule/rules to execute from the RuleExecutor. First, get the endpoint.
-                    String endpoint, serviceEntry = null;
-                    // Grab ServiceEntry from config
-                    endpoint = ConfigUtils.toInternalKey(method.toLowerCase(), exchange.getRequest().getPath());
+                    String lookupMethod = method.toLowerCase(Locale.ROOT);
+                    String endpoint = ConfigUtils.toInternalKey(lookupMethod, requestPath);
                     LOG.debug("request endpoint: {}", endpoint);
-                    serviceEntry = ConfigUtils.findServiceEntry(method.toLowerCase(), exchange.getRequest().getPath(), endpointRules);
+                    String serviceEntry = ConfigUtils.findServiceEntry(lookupMethod, requestPath, endpointRules);
                     LOG.debug("request serviceEntry: {}", serviceEntry);
 
                     // get the rules (maybe multiple) based on the endpoint.
