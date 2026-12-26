@@ -173,7 +173,7 @@ public class AuditMiddleware implements MiddlewareHandler {
                 if(LOG.isTraceEnabled()) LOG.trace("header name = {} header value is null", name);
                 continue;
             }
-            if(LOG.isTraceEnabled()) LOG.trace("header name = {} header value = {}", name, optionalValue.get());
+            LOG.trace("Auditing request header {}", name);
             auditMap.put(name, config.isMask() ? Mask.maskRegex(optionalValue.get(), "requestHeader", name) : optionalValue.get());
         }
     }

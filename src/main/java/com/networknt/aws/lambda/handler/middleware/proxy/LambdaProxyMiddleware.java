@@ -23,7 +23,6 @@ import software.amazon.awssdk.services.lambda.model.InvokeRequest;
 
 import java.net.URI;
 import java.time.Duration;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -119,7 +118,8 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
                 return new Status(FAILED_TO_INVOKE_LAMBDA, functionName);
             }
             var responseEvent = JsonMapper.fromJson(res, APIGatewayProxyResponseEvent.class);
-            LOG.trace("Converted Json string to APIGatewayProxyResponseEvent: {}", responseEvent);
+            LOG.trace("Response status: {} -- Body length: {}", responseEvent.getStatusCode(),
+                    responseEvent.getBody() == null ? 0 : responseEvent.getBody().length());
             if (responseEvent.getIsBase64Encoded() == null && responseEvent.getBody() != null) {
                 LOG.trace("Response event does not have base64encoding set, setting false as default...");
                 responseEvent.setIsBase64Encoded(false);
@@ -202,23 +202,17 @@ public class LambdaProxyMiddleware implements MiddlewareHandler {
             CompletableFuture<String> futureResponse = client.invoke(request)
                     .thenApply(res -> {
                         this.optionalMetricsInject(startTime, exchange);
-                        var responseString = res.payload().asUtf8String();
-                        if (LOG.isTraceEnabled()) {
-                            var decodedLogs = res.logResult() == null ? null : Base64.getDecoder().decode(res.logResult());
-                            LOG.trace("Response logs: {}", decodedLogs);
-                            LOG.trace("UTF-8 Response: {}", responseString);
-                        }
-                        return responseString;
+                        return res.payload().asUtf8String();
                     })
                     .exceptionally(e -> {
-                        LOG.error("Error invoking lambda function: {}", functionName, e);
+                        LOG.error("Error invoking lambda function {}: {}", functionName, e.getClass().getSimpleName());
                         return null;
                     });
             return futureResponse.get();
         } catch (ExecutionException e) {
-            LOG.error("ExecutionException", e);
+            LOG.error("Lambda invocation failed for {}: {}", functionName, e.getClass().getSimpleName());
         } catch (InterruptedException e) {
-            LOG.error("InterruptedException", e);
+            LOG.error("Lambda invocation interrupted for {}", functionName);
             Thread.currentThread().interrupt();
         }
         return null;
