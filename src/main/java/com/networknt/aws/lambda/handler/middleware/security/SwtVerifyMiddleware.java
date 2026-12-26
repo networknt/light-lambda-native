@@ -15,7 +15,6 @@ import com.networknt.security.SecurityConfig;
 import com.networknt.security.SwtVerifier;
 import com.networknt.status.Status;
 import com.networknt.utility.Constants;
-import com.networknt.utility.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -91,8 +90,6 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
         }
         Optional<String> optionalAuth = MapUtil.getValueIgnoreCase(headerMap, HeaderKey.AUTHORIZATION);
 
-        LOG.trace("reqPath = {} and headerMap = {}", reqPath, headerMap.isEmpty() ? "empty" : headerMap.toString());
-
         // if an empty authorization header or a value length less than 6 ("Basic "), return an error
         if (optionalAuth.isEmpty()) {
             LOG.debug("SwtVerifyMiddleware.execute ends with an error. Authorization header value is NULL.");
@@ -110,7 +107,6 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                     Optional<String> optionalSwtClientId = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientIdHeader());
                     Optional<String> optionalSwtClientSecret = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientSecretHeader());
 
-                    LOG.trace("header swtClientId = {} header swtClientSecret = {}", optionalSwtClientId.orElse(null), StringUtils.maskHalfString(optionalSwtClientSecret.orElse(null)));
                     Result<TokenInfo> tokenInfoResult = swtVerifier.verifySwt(swt, reqPath, jwkServiceIds, optionalSwtClientId.orElse(null), optionalSwtClientSecret.orElse(null));
                     if (tokenInfoResult.isFailure()) {
                         // return error status to the user.
@@ -185,7 +181,7 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                 field.setAccessible(true);
                 return field.get(tokenInfo);
             } catch (ReflectiveOperationException e) {
-                LOG.warn("Cannot read configured SWT claim {}", key, e);
+                LOG.warn("Cannot read configured SWT claim {}: {}", key, e.getClass().getSimpleName());
                 return null;
             }
         });
@@ -281,8 +277,7 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                 Map<String, String> headerMap = exchange.getRequest().getHeaders();
                 Optional<String> optionalSwtClientId = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientIdHeader());
                 Optional<String> optionalSwtClientSecret = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientSecretHeader());
-                if (LOG.isTraceEnabled())
-                    LOG.trace("header swtClientId = " + optionalSwtClientId.orElse(null) + ", header swtClientSecret = " + StringUtils.maskHalfString(optionalSwtClientSecret.orElse(null)));
+
                 Result<TokenInfo> scopeTokenInfo = swtVerifier.verifySwt(scopeSwt, reqPath, jwkServiceIds, optionalSwtClientId.orElse(null), optionalSwtClientSecret.orElse(null));
                 if (scopeTokenInfo.isFailure()) {
                     return scopeTokenInfo.getError();
@@ -294,9 +289,8 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                     auditInfo.put(Constants.SCOPE_CLIENT_ID_STRING, tokenInfo.getClientId());
                 }
             } catch (Exception e) {
-                // only the ClientException is possible here.
-                LOG.error("Exception", e);
-                return new Status(STATUS_CLIENT_EXCEPTION, e.getMessage());
+                LOG.error("Scope token verification failed: {}", e.getClass().getSimpleName());
+                return new Status(STATUS_CLIENT_EXCEPTION, "Scope token verification failed");
             }
         }
         return successMiddlewareStatus();

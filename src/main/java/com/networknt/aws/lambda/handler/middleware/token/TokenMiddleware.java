@@ -11,7 +11,6 @@ import com.networknt.cache.CacheManager;
 import com.networknt.client.ClientConfig;
 import com.networknt.client.oauth.Jwt;
 import com.networknt.client.oauth.OauthHelper;
-import com.networknt.config.Config;
 import com.networknt.config.JsonMapper;
 import com.networknt.monad.Result;
 import com.networknt.monad.Success;
@@ -19,7 +18,6 @@ import com.networknt.router.middleware.TokenConfig;
 import com.networknt.status.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.yaml.snakeyaml.tokens.Token;
 
 import java.util.Map;
 import java.util.Optional;
@@ -77,7 +75,7 @@ public class TokenMiddleware implements MiddlewareHandler {
             String serviceId = optionalServiceId.get();
             Result<Jwt> result = getJwtToken(serviceId);
             if(result.isFailure()) {
-                LOG.error("Cannot populate or renew jwt for client credential grant type: {}", result.getError().toString());
+                LOG.error("Cannot populate or renew jwt for client credential grant type: {}", result.getError().getCode());
                 LOG.debug("TokenMiddleware.execute ends with an error.");
                 return result.getError();
             } else {
@@ -89,14 +87,10 @@ public class TokenMiddleware implements MiddlewareHandler {
                 // assume that the subject token has the scope already?)
                 Optional<String> optionalToken = MapUtil.getValueIgnoreCase(exchange.getRequest().getHeaders(), HeaderKey.AUTHORIZATION);
                 if(optionalToken.isEmpty()) {
-                    LOG.trace("Adding jwt token to Authorization header with Bearer {}", cachedJwt.getJwt().substring(0, 20));
+                    LOG.trace("Adding client credentials token to Authorization header");
                     exchange.getRequest().getHeaders().put(HeaderKey.AUTHORIZATION, "Bearer " + cachedJwt.getJwt());
                 } else {
-                    String token = optionalToken.get();
-                    if(LOG.isTraceEnabled()) {
-                        LOG.trace("Authorization header is used with {}", token.length() > 10 ? token.substring(0, 10) : token); // it could be "Basic "
-                        LOG.trace("Adding jwt token to X-Scope-Token header with Bearer {}", cachedJwt.getJwt().substring(0, 20));
-                    }
+                    LOG.trace("Adding client credentials token to X-Scope-Token header");
                     exchange.getRequest().getHeaders().put(HeaderKey.SCOPE_TOKEN, "Bearer " + cachedJwt.getJwt());
                 }
             }
@@ -114,10 +108,10 @@ public class TokenMiddleware implements MiddlewareHandler {
         // get the jwt token from the cache.
         Jwt cachedJwt = null;
         if(cacheManager != null) {
-            LOG.trace("Get jwt token from cache for serviceId: {}", serviceId);
             String cachedJwtString = (String) cacheManager.get(TOKEN, serviceId);
-            if(cachedJwtString != null && !cachedJwtString.isEmpty()) {
-                LOG.trace("Cached jwt token: {}", cachedJwtString);
+            boolean found = cachedJwtString != null && !cachedJwtString.isEmpty();
+            LOG.trace("Client credentials token cache for serviceId {}: found={}", serviceId, found);
+            if (found) {
                 cachedJwt = JsonMapper.fromJson(cachedJwtString, Jwt.class);
             }
         }
