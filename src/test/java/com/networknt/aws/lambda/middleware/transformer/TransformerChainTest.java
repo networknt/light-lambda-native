@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -174,5 +175,49 @@ class TransformerChainTest {
         assertEquals(500, result.getStatusCode());
         assertTrue(result.getBody().contains("ERR14004"));
         assertFalse(result.getBody().contains("internal rule details"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void changesBothHeaderMaps(boolean response) {
+        var exchange = new LightLambdaExchange(new LambdaContext("headers"), null);
+        var request = new APIGatewayProxyRequestEvent().withHttpMethod("POST")
+                .withPath("/v1/pets/sequence").withBody("existing");
+        exchange.setInitialRequest(request);
+        var single = Map.of("Source", "current", "Old", "remove", "FIRST", "stale");
+        var multi = Map.of("OLD", List.of("remove", "also remove"), "first", List.of("a", "b"),
+                "Other", List.of("keep", "both"));
+        if (response) {
+            exchange.getFinalizedRequest(false);
+            var backend = new APIGatewayProxyResponseEvent().withStatusCode(200).withBody("existing")
+                    .withHeaders(single).withMultiValueHeaders(multi);
+            exchange.setInitialResponse(backend);
+            new ResponseTransformerMiddleware("reqtrans_test").execute(exchange);
+            single = backend.getHeaders();
+            multi = backend.getMultiValueHeaders();
+        } else {
+            request.setHeaders(single);
+            request.setMultiValueHeaders(multi);
+            new RequestTransformerMiddleware("reqtrans_test").execute(exchange);
+            single = request.getHeaders();
+            multi = request.getMultiValueHeaders();
+        }
+        assertEquals(Map.of("Source", "current", "First", "current"), single);
+        assertEquals(Map.of("First", List.of("current"), "Other", List.of("keep", "both")), multi);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void queryReplacementDropsStaleParameters(boolean multi) {
+        var exchange = new LightLambdaExchange(new LambdaContext("query"), null);
+        var request = new APIGatewayProxyRequestEvent().withHttpMethod("POST")
+                .withPath("/v1/pets/sequence").withBody("query")
+                .withQueryStringParameters(Map.of("limit", "1", "old", "drop"));
+        if (multi) request.setMultiValueQueryStringParameters(Map.of("limit", List.of("1", "3"), "old", List.of("drop")));
+        exchange.setInitialRequest(request);
+        new RequestTransformerMiddleware("reqtrans_test").execute(exchange);
+        assertEquals(Map.of("limit", "2", "new", "value"), request.getQueryStringParameters());
+        assertEquals(multi ? Map.of("limit", List.of("2"), "new", List.of("value")) : null,
+                request.getMultiValueQueryStringParameters());
     }
 }

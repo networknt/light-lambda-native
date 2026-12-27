@@ -24,6 +24,7 @@ public class SequenceAction implements IAction {
         }
         switch ((String) input.get(body)) {
             case "remove" -> result.put(headers, Map.of("remove", List.of("old")));
+            case "query" -> result.put("queryString", "{\"limit\":2,\"new\":\"value\"}");
             case "existing" -> {
                 Map<?, ?> current = (Map<?, ?>) input.get(headers);
                 result.put(headers, Map.of("remove", List.of("old"), "update", Map.of("First", current.get("Source"))));
