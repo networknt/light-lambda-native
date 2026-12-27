@@ -25,6 +25,7 @@ import software.amazon.awssdk.services.lambda.LambdaClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -132,6 +133,15 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                     try {
                         HttpRequest.Builder builder = request.initBuilder(host + targetPath,
                                 HttpMethod.valueOf(requestEvent.getHttpMethod()), Optional.of(requestEvent.getBody()));
+                        if (Boolean.TRUE.equals(requestEvent.getIsBase64Encoded())) {
+                            byte[] bytes;
+                            try {
+                                bytes = Base64.getDecoder().decode(requestEvent.getBody());
+                            } catch (IllegalArgumentException malformed) {
+                                return new Status("ERR10015", "base64");
+                            }
+                            builder.method(requestEvent.getHttpMethod(), HttpRequest.BodyPublishers.ofByteArray(bytes));
+                        }
                         requestEvent.getHeaders().forEach(builder::header);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
                         HttpResponse<String> response = (HttpResponse<String>) request.send(builder,
