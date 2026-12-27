@@ -19,6 +19,7 @@ public class ResponseHeaderMiddlewareTest {
         var requestEvent = TestUtils.createTestRequestEvent();
 
         requestEvent.setPath("/v1/pets");
+        requestEvent.setIsBase64Encoded(false);
         requestEvent.setBody("{\"id\": 1, \"name\": \"dog\"}");
         requestEvent.getHeaders().put(HeaderKey.TRACEABILITY, "12345");
 
