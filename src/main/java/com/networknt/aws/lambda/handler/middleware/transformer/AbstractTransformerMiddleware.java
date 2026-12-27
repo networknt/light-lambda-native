@@ -3,13 +3,14 @@ package com.networknt.aws.lambda.handler.middleware.transformer;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
-import com.networknt.aws.lambda.handler.middleware.ExceptionUtil;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.aws.lambda.utility.HeaderValue;
 import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.config.JsonMapper;
 import com.networknt.rule.RuleExecutor;
+import com.networknt.service.SingletonServiceFactory;
 import com.networknt.status.Status;
+import com.networknt.status.StatusSerializer;
 import com.networknt.utility.ConfigUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -106,7 +107,10 @@ public abstract class AbstractTransformerMiddleware implements MiddlewareHandler
             // Mark the exchange failed without serializing the rule's body into a second envelope.
             return new Status(code, "ERR_VALIDATION", "Rule validation failed", "Validation error", "ERROR");
         }
-        exchange.endChainWithResponse(ExceptionUtil.convert(List.of(status)));
+        // Preserve extension fields and JSON escaping unless the service supplies its own serializer.
+        StatusSerializer serializer = SingletonServiceFactory.getBean(StatusSerializer.class);
+        String body = serializer == null ? (String) result.get("errorMessage") : serializer.serializeStatus(status);
+        exchange.endChainWithResponse(ruleResponse(Map.of(), status.getStatusCode(), body));
         return status;
     }
 

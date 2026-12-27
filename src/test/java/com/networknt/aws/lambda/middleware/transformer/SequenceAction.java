@@ -22,6 +22,11 @@ public class SequenceAction implements IAction {
             result.put(body, input.get(body) + "-" + (current == null ? "missing" : current.get("First")));
             return;
         }
+        if (input.get(body) instanceof String value && value.startsWith("{")) {
+            result.put("validationError", true);
+            result.put("errorMessage", value);
+            return;
+        }
         switch ((String) input.get(body)) {
             case "remove" -> result.put(headers, Map.of("remove", List.of("old")));
             case "mixed-query" -> {

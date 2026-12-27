@@ -210,6 +210,31 @@ class TransformerChainTest {
         assertEquals("application/json", result.getHeaders().get(HeaderKey.CONTENT_TYPE));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void serializedErrorPreservesOriginalJson(boolean response) {
+        String body = "{\"statusCode\":409,\"severity\":\"ERROR\",\"code\":\"ERR_TEST\","
+                + "\"message\":\"bad \\\"value\\\"\",\"custom\":42}";
+        var result = run(response, body).getFinalizedResponse(false);
+        assertFalse(reachedNext);
+        assertEquals(409, result.getStatusCode());
+        assertEquals(body, result.getBody());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {200, 399, 600})
+    void serializedErrorRequiresHttpErrorStatus(int code) {
+        String body = "{\"statusCode\":" + code + ",\"severity\":\"ERROR\",\"code\":\"ERR_TEST\"}";
+        for (boolean response : List.of(false, true)) {
+            var exchange = run(response, body);
+            assertFalse(reachedNext);
+            assertTrue(exchange.hasFailedState());
+            var result = exchange.getFinalizedResponse(false);
+            assertEquals(500, result.getStatusCode());
+            assertTrue(result.getBody().contains("ERR14004"));
+        }
+    }
+
     @Test
     void directReplyHonorsContentType() {
         var exchange = run(false, "text-reply");
