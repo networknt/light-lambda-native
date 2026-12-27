@@ -87,7 +87,7 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
                 }
                 Map<String, Object> result = executor.getRuleEngine().executeRule(ruleId, input);
                 if (result.containsKey("validationError")) {
-                    return failResponse(exchange, validationError(result));
+                    return rejectValidation(exchange, result);
                 }
                 if (!(Boolean) result.get(RuleConstants.RESULT)) {
                     continue;
