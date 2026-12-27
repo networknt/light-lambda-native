@@ -12,6 +12,7 @@ import org.owasp.encoder.Encoders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -142,9 +143,9 @@ public class SanitizerMiddleware implements MiddlewareHandler {
      * @return - Returns a status if there was an issue with parsing or sanitization.
      */
     private Optional<Status> sanitizeArrayBody(String body, LightLambdaExchange exchange) {
-        List<Map<String, Object>> bodyList;
+        List<Object> bodyList;
         try {
-            bodyList = JsonMapper.string2List(body);
+            bodyList = Arrays.asList(JsonMapper.fromJson(body, Object[].class));
         } catch (Exception e) {
             LOG.warn("Unable to parse the request body as a JSON array: {}", e.getClass().getName());
             return Optional.of(new Status(CONTENT_TYPE_MISMATCH, getContentType(exchange)));

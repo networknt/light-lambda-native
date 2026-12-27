@@ -22,3 +22,12 @@ The checks see the path after request transformation and before the router appli
 3. Enable caller security for protected routes. The sample `values.yml` sets `unified-security.enabled` to `false`. Configure `unified-security.pathPrefixAuths` and register and enable the corresponding authentication handlers. Review anonymous prefixes. Changing the chain order alone does not enable authentication.
 4. Accept routing destinations only from a trusted mapping. Strip untrusted `service_id` values at ingress and set the destination from an approved route. Restrict reachable services and keep downstream authorization for the requested resource. Validating a path does not authorize arbitrary destinations.
 5. Before rollout, verify that invalid credentials, invalid requests and unknown operations produce no downstream calls. Verify valid requests reach the intended service once and still receive response processing.
+
+## Payloads and browser clients
+
+The sample `values.yml` enables the sanitizer. Routed requests now pass through it before validation. The default JavaScript source encoder changes JSON string values and header values. For example, a backend reading the decoded JSON field receives `O\'Brien` for `O'Brien`. JSON serialization can also change whitespace. Check field length constraints, signatures and downstream expectations.
+
+- In `values.yml`, use `sanitizer.bodyAttributesToIgnore` for JSON field names and `sanitizer.headerAttributesToIgnore` for header names. Ignore lists cannot select individual strings in a top-level array.
+- Set `sanitizer.bodyEnabled: false` or `sanitizer.headerEnabled: false` to disable the corresponding encoding. Set `sanitizer.enabled: false` to disable both. These settings also affect non-routed requests using this sanitizer.
+- When using a validator version that looks up the exact header spelling, normalize the header name to `Content-Type` at ingress. Otherwise non-JSON bodies with lowercase `content-type` can be parsed as JSON and rejected with HTTP 400.
+- Local rejections stop the chain before `responseCors`. Browsers may hide the error body even for an allowed origin. If browser clients need these errors, configure CORS for error responses at the gateway using the same origin allowlist and test both allowed and denied origins.
