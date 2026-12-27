@@ -9,6 +9,8 @@ import com.networknt.utility.ConfigUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,5 +104,12 @@ public abstract class AbstractTransformerMiddleware implements MiddlewareHandler
         if (update != null) result.remove(update.keySet());
         result.apply(remove, update);
         return result;
+    }
+
+    // Decode only the rule input. An untouched event must retain its original bytes and encoding flag.
+    static String ruleBody(String body, Boolean encoded) {
+        return body != null && Boolean.TRUE.equals(encoded)
+                ? new String(Base64.getDecoder().decode(body), StandardCharsets.UTF_8)
+                : body;
     }
 }

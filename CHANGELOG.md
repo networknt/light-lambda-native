@@ -32,6 +32,10 @@ Before upgrading, search production logs for `Exception in handler:` and fix any
 
 Custom response handlers must return `Phase.RESPONSE` from `LambdaHandler.phase()` to run after a direct reply, including a successful CORS preflight. The default request phase is skipped.
 
+### Base64 bodies in transformer rules
+
+Request and response rules now receive Base64-encoded bodies as decoded UTF-8 text. Return plain text for body replacements. The transformer clears the encoding flag on replacement and preserves untouched events. Remove manual Base64 conversion from text rules and exclude binary payloads from text transformations.
+
 ### Upgrade warning for rate limits
 
 When limiting by client or user, place `limit` after the security handler that populates the identity. A missing identity returns HTTP 400 (`ERR10073`). All configured time windows now apply, including daily quotas. Paths without a server prefix override share the default server quota.
