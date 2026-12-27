@@ -61,6 +61,8 @@ Earlier versions could log tokens, API keys and client secrets. The bundled `log
 
 ### Fixed
 
+- Packaged JVM and native configurations now register the request and response CORS handlers, both header handlers and the cache handler. CORS is enabled by default with no allowed origins. Set `cors.allowedOrigins` in `values.yml` before upgrading if clients send an `Origin` header. Otherwise the CORS handler rejects those requests with HTTP 403 (`ERR10092`). Review access to the admin cache endpoint.
+
 - Auditing `responseBody` now reads the finalized response without interrupting delivery, including responses without headers.
 
 - Metrics diagnostics omit audit maps and tag values. Lambda client failures log the exception types in the cause chain without their messages.
