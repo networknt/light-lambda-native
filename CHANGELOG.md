@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Request and response header rules and transformers now remove or replace matching values in both API Gateway header maps. Updates replace all repeated values for that header. Request transformers also replace existing multi-value query parameters when a rule returns `queryString`. Absent multi-value maps stay unset. See [#215](https://github.com/networknt/light-lambda-native/issues/215).
+
 ### Upgrade warning for unified security
 
 Check each protected prefix in `unified-security.yml`. Register its authentication handlers in `handler.yml` and enable them in their own configurations. Unified security now rejects requests when the first matching prefix disallows the supplied scheme, has no supported scheme, or requires a missing or disabled handler. List deliberately public paths in `anonymousPrefixes`. See [#227](https://github.com/networknt/light-lambda-native/issues/227).

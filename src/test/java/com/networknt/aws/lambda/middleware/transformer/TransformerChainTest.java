@@ -208,6 +208,31 @@ class TransformerChainTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    void removesMultiValueOnlyHeaders(boolean response) {
+        var exchange = new LightLambdaExchange(new LambdaContext("remove"), null);
+        var request = new APIGatewayProxyRequestEvent().withHttpMethod("POST")
+                .withPath("/v1/pets/sequence").withBody("remove");
+        exchange.setInitialRequest(request);
+        var multi = Map.of("OLD", List.of("one"), "Old", List.of("two"), "Other", List.of("keep"));
+        if (response) {
+            exchange.getFinalizedRequest(false);
+            var backend = new APIGatewayProxyResponseEvent().withStatusCode(200)
+                    .withBody("remove").withMultiValueHeaders(multi);
+            exchange.setInitialResponse(backend);
+            new ResponseTransformerMiddleware("reqtrans_test").execute(exchange);
+            assertNull(backend.getHeaders());
+            assertEquals(Map.of("Other", List.of("keep")), backend.getMultiValueHeaders());
+        } else {
+            request.setHeaders(null);
+            request.setMultiValueHeaders(multi);
+            new RequestTransformerMiddleware("reqtrans_test").execute(exchange);
+            assertNull(request.getHeaders());
+            assertEquals(Map.of("Other", List.of("keep")), request.getMultiValueHeaders());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void queryReplacementDropsStaleParameters(boolean multi) {
         var exchange = new LightLambdaExchange(new LambdaContext("query"), null);
         var request = new APIGatewayProxyRequestEvent().withHttpMethod("POST")

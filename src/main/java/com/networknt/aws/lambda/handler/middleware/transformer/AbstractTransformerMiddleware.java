@@ -1,11 +1,11 @@
 package com.networknt.aws.lambda.handler.middleware.transformer;
 
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
+import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.config.JsonMapper;
 import com.networknt.rule.RuleExecutor;
 import com.networknt.status.Status;
 import com.networknt.utility.ConfigUtils;
-import com.networknt.utility.MapUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,21 +86,21 @@ public abstract class AbstractTransformerMiddleware implements MiddlewareHandler
     }
 
     protected static Map<String, String> applyHeaders(Map<String, String> headers, Map<String, Object> changes) {
+        return applyHeaders(headers, null, changes).single();
+    }
+
+    @SuppressWarnings("unchecked")
+    protected static HeaderMaps applyHeaders(Map<String, String> headers, Map<String, List<String>> multi,
+                                             Map<String, Object> changes) {
         List<String> remove = (List<String>) changes.get("remove");
         Map<String, String> update = (Map<String, String>) changes.get("update");
-        if (headers == null && (update == null || update.isEmpty())) {
-            return null;
+        if (headers == null && update != null && !update.isEmpty()) {
+            headers = Map.of();
         }
-        Map<String, String> updated = headers == null ? new HashMap<>() : new HashMap<>(headers);
-        if (remove != null) {
-            remove.forEach(name -> MapUtil.delValueIgnoreCase(updated, name));
-        }
-        if (update != null) {
-            update.forEach((name, value) -> {
-                updated.keySet().removeIf(name::equalsIgnoreCase);
-                updated.put(name, value);
-            });
-        }
-        return updated;
+        var result = HeaderMaps.copyOf(headers, multi);
+        // Transformers emit the rule's spelling even when an existing key differs only in case.
+        if (update != null) result.remove(update.keySet());
+        result.apply(remove, update);
+        return result;
     }
 }

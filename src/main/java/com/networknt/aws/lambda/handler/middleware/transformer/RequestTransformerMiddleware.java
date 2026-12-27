@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -92,10 +93,19 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                 }
                 if (result.get("queryString") != null) {
                     var parameters = JsonMapper.string2Map((String) result.get("queryString"));
-                    request.setQueryStringParameters(convertMapValueToString(parameters));
+                    var query = convertMapValueToString(parameters);
+                    request.setQueryStringParameters(query);
+                    if (request.getMultiValueQueryStringParameters() != null) {
+                        var multi = new HashMap<String, List<String>>();
+                        query.forEach((name, value) -> multi.put(name, List.of(value)));
+                        request.setMultiValueQueryStringParameters(multi);
+                    }
                 }
                 if (result.get("requestHeaders") != null) {
-                    request.setHeaders(applyHeaders(request.getHeaders(), (Map<String, Object>) result.get("requestHeaders")));
+                    var headers = applyHeaders(request.getHeaders(), request.getMultiValueHeaders(),
+                            (Map<String, Object>) result.get("requestHeaders"));
+                    request.setHeaders(headers.single());
+                    request.setMultiValueHeaders(headers.multi());
                 }
                 if (result.containsKey("requestBody")) {
                     request.setBody((String) result.get("requestBody"));

@@ -3,15 +3,9 @@ package com.networknt.aws.lambda.handler.middleware.header;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.LightLambdaExchange;
-import com.networknt.header.HeaderConfig;
-import com.networknt.header.HeaderPathPrefixConfig;
-import com.networknt.header.HeaderRequestConfig;
 import com.networknt.status.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import java.util.List;
-import java.util.Map;
 
 public class RequestHeaderMiddleware extends HeaderMiddleware implements MiddlewareHandler {
     private static final Logger LOG = LoggerFactory.getLogger(RequestHeaderMiddleware.class);
@@ -36,47 +30,20 @@ public class RequestHeaderMiddleware extends HeaderMiddleware implements Middlew
         LOG.trace("RequestHeaderMiddleware.executeMiddleware starts.");
         APIGatewayProxyRequestEvent requestEvent = exchange.getRequest();
         if (requestEvent != null) {
-            LOG.trace("Request event is not null.");
-            var requestHeaders = requestEvent.getHeaders();
-            if (requestHeaders != null) {
-                LOG.trace("Request headers is not null.");
-                // handle all request header
-                List<String> removeList = config.getRequestRemoveList();
-                if (removeList != null) {
-                    LOG.trace("Request header removeList found.");
-                    removeHeaders(removeList, requestHeaders);
-                }
-                Map<String, String> updateMap = config.getRequestUpdateMap();
-                if (updateMap != null) {
-                    LOG.trace("Request header updateMap found.");
-                    updateHeaders(updateMap, requestHeaders);
-                }
-
-                // handle per path prefix header if configured
-                Map<String, HeaderPathPrefixConfig> pathPrefixHeader = config.getPathPrefixHeader();
-                if (pathPrefixHeader != null) {
-                    String path = exchange.getRequest().getPath();
-                    for (Map.Entry<String, HeaderPathPrefixConfig> entry : pathPrefixHeader.entrySet()) {
-                        if (path.startsWith(entry.getKey())) {
-                            LOG.trace("Found path {} with prefix {}", path, entry.getKey());
-                            HeaderPathPrefixConfig headerPathPrefixConfig = entry.getValue();
-                            HeaderRequestConfig headerRequestConfig = headerPathPrefixConfig.getRequest();
-                            if (headerRequestConfig != null) {
-                                List<String> requestHeaderRemoveList = headerRequestConfig.getRemove();
-                                if (requestHeaderRemoveList != null) {
-                                    LOG.trace("Request header path prefix removeList found.");
-                                    removeHeaders(requestHeaderRemoveList, requestHeaders);
-                                }
-                                Map<String, String> requestHeaderUpdateMap = headerRequestConfig.getUpdate();
-                                if (requestHeaderUpdateMap != null) {
-                                    LOG.trace("Request header path prefix updateMap found.");
-                                    updateHeaders(requestHeaderUpdateMap, requestHeaders);
-                                }
-                            }
-                        }
+            var headers = HeaderMaps.copyOf(requestEvent.getHeaders(), requestEvent.getMultiValueHeaders());
+            headers.apply(config.getRequestRemoveList(), config.getRequestUpdateMap());
+            var prefixes = config.getPathPrefixHeader();
+            if (prefixes != null) {
+                String path = requestEvent.getPath();
+                for (var entry : prefixes.entrySet()) {
+                    if (path != null && path.startsWith(entry.getKey())) {
+                        var rule = entry.getValue().getRequest();
+                        if (rule != null) headers.apply(rule.getRemove(), rule.getUpdate());
                     }
                 }
             }
+            requestEvent.setHeaders(headers.single());
+            requestEvent.setMultiValueHeaders(headers.multi());
         }
         LOG.trace("RequestHeaderMiddleware.executeMiddleware ends.");
         return successMiddlewareStatus();
