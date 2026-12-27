@@ -1,10 +1,16 @@
 package com.networknt.aws.lambda.handler.middleware.transformer;
 
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
+import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
+import com.networknt.aws.lambda.utility.HeaderKey;
+import com.networknt.aws.lambda.utility.HeaderValue;
 import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.config.JsonMapper;
 import com.networknt.rule.RuleExecutor;
+import com.networknt.service.SingletonServiceFactory;
 import com.networknt.status.Status;
+import com.networknt.status.StatusSerializer;
 import com.networknt.utility.ConfigUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -79,10 +85,45 @@ public abstract class AbstractTransformerMiddleware implements MiddlewareHandler
 
     protected static Status validationError(Map<String, Object> result) {
         Status status = JsonMapper.fromJson((String) result.get("errorMessage"), Status.class);
-        if (status == null || !status.getSeverity().startsWith("ERR") || !status.getCode().startsWith("ERR")) {
+        if (status == null || status.getSeverity() == null || !status.getSeverity().startsWith("ERR")
+                || status.getCode() == null || !status.getCode().startsWith("ERR")
+                || status.getStatusCode() < 400 || status.getStatusCode() > 599) {
             throw new IllegalArgumentException("Expected an error status from validation rule");
         }
         return status;
+    }
+
+    protected static Status rejectValidation(LightLambdaExchange exchange, Map<String, Object> result) {
+        // Prefer the serialized Lambda Status when a rule supplies both formats.
+        Status status;
+        try {
+            status = validationError(result);
+        } catch (RuntimeException notStatus) {
+            if (!(result.get("errorMessage") instanceof String body)
+                    || !(result.get("statusCode") instanceof Integer code) || code < 400 || code > 599) {
+                throw new IllegalArgumentException("Expected a validation error body and HTTP error status", notStatus);
+            }
+            exchange.endChainWithResponse(ruleResponse(result, code, body));
+            // Mark the exchange failed without serializing the rule's body into a second envelope.
+            return new Status(code, "ERR_VALIDATION", "Rule validation failed", "Validation error", "ERROR");
+        }
+        // Preserve extension fields and JSON escaping unless the service supplies its own serializer.
+        StatusSerializer serializer = SingletonServiceFactory.getBean(StatusSerializer.class);
+        String body = serializer == null ? (String) result.get("errorMessage") : serializer.serializeStatus(status);
+        exchange.endChainWithResponse(ruleResponse(Map.of(), status.getStatusCode(), body));
+        return status;
+    }
+
+    protected static APIGatewayProxyResponseEvent ruleResponse(Map<String, Object> result, int code, String body) {
+        String type = (String) result.get("contentType");
+        if (type == null || type.isBlank()) {
+            type = HeaderValue.APPLICATION_JSON;
+        }
+        return new APIGatewayProxyResponseEvent()
+                .withHeaders(new HashMap<>(Map.of(HeaderKey.CONTENT_TYPE, type)))
+                .withStatusCode(code)
+                .withBody(body)
+                .withIsBase64Encoded(false);
     }
 
     protected static Map<String, String> applyHeaders(Map<String, String> headers, Map<String, Object> changes) {
