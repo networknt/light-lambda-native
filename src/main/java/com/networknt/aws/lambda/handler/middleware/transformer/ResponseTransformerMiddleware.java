@@ -63,8 +63,7 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
         }
         RuleExecutor executor = SingletonServiceFactory.getBean(RuleExecutor.class);
         if (executor == null) {
-            LOG.error("RuleExecutor is null");
-            return successMiddlewareStatus();
+            return failResponse(exchange, new Status("ERR11406", RuleExecutor.class.getName()));
         }
         var response = exchange.getResponse();
         String method = request.getHttpMethod();
