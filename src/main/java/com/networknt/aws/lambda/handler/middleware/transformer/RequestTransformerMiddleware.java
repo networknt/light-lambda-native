@@ -70,7 +70,7 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                     if (request.getBody() == null) {
                         input.remove("requestBody");
                     } else {
-                        input.put("requestBody", request.getBody());
+                        input.put("requestBody", ruleBody(request.getBody(), request.getIsBase64Encoded()));
                     }
                 }
                 Map<String, Object> result = executor.getRuleEngine().executeRule(ruleId, input);
@@ -100,6 +100,7 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                 }
                 if (result.containsKey("requestBody")) {
                     request.setBody((String) result.get("requestBody"));
+                    request.setIsBase64Encoded(false);
                 }
             } catch (Exception e) {
                 LOG.error("Request transformation rule {} failed", ruleId, e);

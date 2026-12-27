@@ -40,6 +40,7 @@ public class RequestTransformerMiddlewareTest {
         apiGatewayProxyRequestEvent.setHeaders(headerMap);
 
         // set request body
+        apiGatewayProxyRequestEvent.setIsBase64Encoded(false);
         apiGatewayProxyRequestEvent.setBody("{\"id\": 1, \"name\": \"dog\"}");
         InvocationResponse invocation = InvocationResponse.builder()
                 .requestId("12345")
@@ -74,6 +75,7 @@ public class RequestTransformerMiddlewareTest {
         apiGatewayProxyRequestEvent.setHeaders(headerMap);
 
         // set request body
+        apiGatewayProxyRequestEvent.setIsBase64Encoded(false);
         apiGatewayProxyRequestEvent.setBody("{\"id\": 1, \"name\": \"dog\"}");
         InvocationResponse invocation = InvocationResponse.builder()
                 .requestId("12345")
