@@ -1,6 +1,7 @@
 package com.networknt.aws.lambda.handler.middleware.sanitizer;
 
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
+import com.networknt.aws.lambda.handler.middleware.RoutedBody;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.config.JsonMapper;
@@ -51,6 +52,8 @@ public class SanitizerMiddleware implements MiddlewareHandler {
         }
 
         if (config.isBodyEnabled() && ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method) || "PATCH".equalsIgnoreCase(method))) {
+            Status error = RoutedBody.decodeJson(exchange.getRequest());
+            if (error != null) return error;
             String body = exchange.getRequest().getBody();
             if (body != null && !body.isEmpty()) {
                 body = body.trim();
