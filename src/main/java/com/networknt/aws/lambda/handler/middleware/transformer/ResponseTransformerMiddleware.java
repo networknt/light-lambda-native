@@ -93,7 +93,10 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
                     continue;
                 }
                 if (result.get(RESPONSE_HEADERS) != null) {
-                    response.setHeaders(applyHeaders(response.getHeaders(), (Map<String, Object>) result.get(RESPONSE_HEADERS)));
+                    var headers = applyHeaders(response.getHeaders(), response.getMultiValueHeaders(),
+                            (Map<String, Object>) result.get(RESPONSE_HEADERS));
+                    response.setHeaders(headers.single());
+                    response.setMultiValueHeaders(headers.multi());
                 }
                 if (result.get(RESPONSE_BODY) != null) {
                     response.setBody((String) result.get(RESPONSE_BODY));
