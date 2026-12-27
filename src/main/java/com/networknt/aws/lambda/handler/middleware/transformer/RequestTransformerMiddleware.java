@@ -1,10 +1,7 @@
 package com.networknt.aws.lambda.handler.middleware.transformer;
 
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
-import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
-import com.networknt.aws.lambda.utility.HeaderKey;
-import com.networknt.aws.lambda.utility.HeaderValue;
 import com.networknt.config.JsonMapper;
 import com.networknt.reqtrans.RequestTransformerConfig;
 import com.networknt.rule.RuleConstants;
@@ -78,18 +75,14 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                 }
                 Map<String, Object> result = executor.getRuleEngine().executeRule(ruleId, input);
                 if (result.containsKey("validationError")) {
-                    return validationError(result);
+                    return rejectValidation(exchange, result);
                 }
                 if (!(Boolean) result.get(RuleConstants.RESULT)) {
                     continue;
                 }
                 if (result.containsKey("responseBody")) {
-                    var response = new APIGatewayProxyResponseEvent()
-                            .withHeaders(new HashMap<>(Map.of(HeaderKey.CONTENT_TYPE, HeaderValue.APPLICATION_JSON)))
-                            .withStatusCode(Objects.requireNonNullElse((Integer) result.get("statusCode"), 200))
-                            .withBody((String) result.get("responseBody"))
-                            .withIsBase64Encoded(false);
-                    exchange.setDirectResponse(response);
+                    int code = Objects.requireNonNullElse((Integer) result.get("statusCode"), 200);
+                    exchange.setDirectResponse(ruleResponse(result, code, (String) result.get("responseBody")));
                     return successMiddlewareStatus();
                 }
                 if (result.containsKey("requestPath")) {

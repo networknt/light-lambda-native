@@ -37,7 +37,31 @@ public class SequenceAction implements IAction {
                 Map<?, ?> current = (Map<?, ?>) input.get(headers);
                 result.put(headers, Map.of("remove", List.of("old"), "update", Map.of("First", current.get("Source"))));
             }
-            case "reject" -> {
+            case "raw", "text", "missing", "redirect", "invalid" -> {
+                result.put("validationError", true);
+                result.put("errorMessage", "text".equals(input.get(body)) ? "not allowed" : "{\"error\":\"invalid context\"}");
+                result.put("contentType", "text".equals(input.get(body)) ? "text/plain" : "application/json");
+                switch ((String) input.get(body)) {
+                    case "raw" -> result.put("statusCode", 401);
+                    case "text" -> result.put("statusCode", 403);
+                    case "redirect" -> result.put("statusCode", 302);
+                    case "invalid" -> result.put("statusCode", 600);
+                }
+            }
+            case "text-reply" -> {
+                result.put("responseBody", "ok");
+                result.put("contentType", "text/plain");
+            }
+            case "default-type" -> {
+                result.put("validationError", true);
+                result.put("errorMessage", "{}");
+                result.put("statusCode", 422);
+            }
+            case "reject", "both-formats" -> {
+                if ("both-formats".equals(input.get(body))) {
+                    result.put("statusCode", 403);
+                    result.put("contentType", "text/plain");
+                }
                 result.put("validationError", true);
                 result.put("errorMessage", new Status("ERR10001").toString());
             }

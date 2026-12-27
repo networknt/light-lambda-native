@@ -11,6 +11,7 @@ import com.networknt.aws.lambda.handler.middleware.header.ResponseHeaderMiddlewa
 import com.networknt.aws.lambda.handler.chain.Chain;
 import com.networknt.aws.lambda.handler.middleware.transformer.RequestTransformerMiddleware;
 import com.networknt.aws.lambda.handler.middleware.transformer.ResponseTransformerMiddleware;
+import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.status.Status;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -151,6 +152,75 @@ class TransformerChainTest {
         assertEquals(401, exchange.getFinalizedResponse(false).getStatusCode());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rawValidationErrorStopsProcessing(boolean response) {
+        var exchange = run(response, "raw");
+        assertFalse(reachedNext);
+        assertTrue(exchange.hasFailedState());
+        assertEquals(401, exchange.getStatusCode());
+        var result = exchange.getFinalizedResponse(false);
+        assertEquals(401, result.getStatusCode());
+        assertEquals("{\"error\":\"invalid context\"}", result.getBody());
+        assertEquals("application/json", result.getHeaders().get(HeaderKey.CONTENT_TYPE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void plainTextValidationErrorKeepsContentType(boolean response) {
+        var exchange = run(response, "text");
+        assertFalse(reachedNext);
+        assertTrue(exchange.hasFailedState());
+        var result = exchange.getFinalizedResponse(false);
+        assertEquals(403, result.getStatusCode());
+        assertEquals("not allowed", result.getBody());
+        assertEquals("text/plain", result.getHeaders().get(HeaderKey.CONTENT_TYPE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "redirect", "invalid"})
+    void invalidValidationStatusFailsClosed(String body) {
+        for (boolean response : List.of(false, true)) {
+            var exchange = run(response, body);
+            assertFalse(reachedNext);
+            assertTrue(exchange.hasFailedState());
+            var result = exchange.getFinalizedResponse(false);
+            assertEquals(500, result.getStatusCode());
+            assertTrue(result.getBody().contains("ERR14004"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rawValidationErrorDefaultsToJson(boolean response) {
+        var result = run(response, "default-type").getFinalizedResponse(false);
+        assertFalse(reachedNext);
+        assertEquals(422, result.getStatusCode());
+        assertEquals("{}", result.getBody());
+        assertEquals("application/json", result.getHeaders().get(HeaderKey.CONTENT_TYPE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void serializedStatusTakesPrecedence(boolean response) {
+        var result = run(response, "both-formats").getFinalizedResponse(false);
+        assertFalse(reachedNext);
+        assertEquals(401, result.getStatusCode());
+        assertTrue(result.getBody().contains("ERR10001"));
+        assertEquals("application/json", result.getHeaders().get(HeaderKey.CONTENT_TYPE));
+    }
+
+    @Test
+    void directReplyHonorsContentType() {
+        var exchange = run(false, "text-reply");
+        assertFalse(reachedNext);
+        assertFalse(exchange.hasFailedState());
+        var result = exchange.getFinalizedResponse(false);
+        assertEquals(200, result.getStatusCode());
+        assertEquals("ok", result.getBody());
+        assertEquals("text/plain", result.getHeaders().get(HeaderKey.CONTENT_TYPE));
+    }
+
     @Test
     void directResponseSkipsBackendWithoutFailing() {
         var exchange = run(false, "reply");
@@ -159,6 +229,7 @@ class TransformerChainTest {
         var result = exchange.getFinalizedResponse(false);
         assertEquals(202, result.getStatusCode());
         assertEquals("accepted", result.getBody());
+        assertEquals("application/json", result.getHeaders().get(HeaderKey.CONTENT_TYPE));
         assertTrue(audited);
         assertTrue(exchange.isRequestComplete());
         assertEquals("value3", result.getHeaders().get("key3"));
