@@ -95,12 +95,14 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                     LOG.trace("Rewritten original path {} to targetPath {}", originalPath, targetPath);
                 }
                 LOG.trace("Discovered host {} for ServiceId {}", host, serviceId);
+                // Keep query values out of the diagnostic path and failure status.
+                String destination = RoutedQuery.appendTo(host + targetPath, requestEvent);
                 // call the downstream service based on the request methods.
                 long startTime = System.nanoTime();
                 if ("get".equalsIgnoreCase(method) || "delete".equalsIgnoreCase(method)) {
                     HttpClientRequest request = new HttpClientRequest();
                     try {
-                        HttpRequest.Builder builder = request.initBuilder(host + targetPath,
+                        HttpRequest.Builder builder = request.initBuilder(destination,
                                 HttpMethod.valueOf(requestEvent.getHttpMethod()));
                         requestEvent.getHeaders().forEach(builder::header);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
@@ -130,7 +132,7 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                         || "patch".equalsIgnoreCase(method)) {
                     HttpClientRequest request = new HttpClientRequest();
                     try {
-                        HttpRequest.Builder builder = request.initBuilder(host + targetPath,
+                        HttpRequest.Builder builder = request.initBuilder(destination,
                                 HttpMethod.valueOf(requestEvent.getHttpMethod()), Optional.of(requestEvent.getBody()));
                         requestEvent.getHeaders().forEach(builder::header);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
