@@ -4,7 +4,7 @@
 
 ### Upgrade warning for routed requests ([#223](https://github.com/networknt/light-lambda-native/issues/223))
 
-The default request chain now runs the configured OpenAPI and caller security checks before adding service credentials or routing HTTP requests. Previously accepted routes can now fail locally. Before upgrading, register routed operations in the Lambda specification, configure caller policies and move both `token` and `router` after `validator` in custom chains. See the [routing migration guide](doc/routing.md).
+The default request chain now runs the configured OpenAPI and caller security checks before adding service credentials or routing HTTP requests. Previously accepted routes can now fail locally. Before upgrading, register routed operations in the Lambda specification, configure caller policies and move both `token` and `router` after `validator` in custom chains. The sample sanitizer now JavaScript-escapes routed JSON strings and headers before validation. JSON arrays can contain scalar and nested values. Local rejections skip response CORS middleware. See the [routing migration guide](doc/routing.md) for encoding controls, header casing and browser error handling.
 
 ### Transformer rule responses ([#220](https://github.com/networknt/light-lambda-native/issues/220))
 

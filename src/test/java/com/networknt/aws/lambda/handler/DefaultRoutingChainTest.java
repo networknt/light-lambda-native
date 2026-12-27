@@ -7,6 +7,7 @@ import com.networknt.aws.lambda.handler.middleware.router.LambdaRouterMiddleware
 import com.networknt.aws.lambda.handler.middleware.security.ApiKeyMiddleware;
 import com.networknt.aws.lambda.handler.middleware.security.UnifiedSecurityMiddleware;
 import com.networknt.aws.lambda.utility.HeaderKey;
+import com.networknt.config.JsonMapper;
 import com.networknt.handler.config.HandlerConfig;
 import com.networknt.utility.MapUtil;
 import com.sun.net.httpserver.HttpServer;
@@ -21,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -50,8 +52,12 @@ class DefaultRoutingChainTest {
         var savedDefault = Handler.defaultChain;
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var calls = new AtomicInteger();
+        var forwardedBody = new AtomicReference<String>();
+        var forwardedHeader = new AtomicReference<String>();
         server.createContext("/", http -> {
             calls.incrementAndGet();
+            forwardedBody.set(new String(http.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            forwardedHeader.set(http.getRequestHeaders().getFirst("X-Label"));
             if (!"/Stage/v1/pets".equals(http.getRequestURI().getPath())) {
                 http.sendResponseHeaders(404, -1);
                 http.close();
@@ -107,7 +113,8 @@ class DefaultRoutingChainTest {
                 if (!"missing-header".equals(mode)) headers.put("X-Traceability-Id", "test");
                 if ("POST".equals(mode)) {
                     headers.put("Content-Type", "application/json");
-                    request.setBody("{\"id\":1,\"name\":\"dog\"}");
+                    headers.put("X-Label", "O'Brien");
+                    request.setBody("{\"id\":1,\"name\":\"O'Brien\"}");
                 }
                 request.setHeaders(headers);
             }
@@ -126,6 +133,10 @@ class DefaultRoutingChainTest {
             }
             assertEquals(routed ? "\"routed-" + mode + "\"" : "{\"id\":1,\"name\":\"doggy\"}", result.getBody());
             assertEquals("value3", MapUtil.getValueIgnoreCase(result.getHeaders(), "key3").orElseThrow());
+            if ("POST".equals(mode)) {
+                assertEquals("O\\'Brien", JsonMapper.string2Map(forwardedBody.get()).get("name"));
+                assertEquals("O\\'Brien", forwardedHeader.get());
+            }
             assertFalse(exchange.hasFailedState());
         } finally {
             server.stop(0);
