@@ -4,32 +4,59 @@ import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.networknt.aws.lambda.LambdaContext;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.middleware.router.LambdaRouterMiddleware;
+import com.networknt.aws.lambda.handler.middleware.security.ApiKeyMiddleware;
 import com.networknt.aws.lambda.handler.middleware.security.UnifiedSecurityMiddleware;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.handler.config.HandlerConfig;
 import com.networknt.utility.MapUtil;
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @Isolated
 class DefaultRoutingChainTest {
+    @Test
+    void outboundCredentialsAndRoutingFollowCallerChecks() {
+        var order = List.of("specification", "security", "sanitizer", "validator", "token", "router");
+        var request = HandlerConfig.load().getChains().get("request");
+        assertEquals(order, request.stream().filter(order::contains).toList());
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"GET", "POST", "proxy", "no-headers"})
-    void defaultChainHandlesRoutedAndUnroutedRequests(String mode) throws Exception {
+    @CsvSource({
+            "GET, 202,",
+            "POST, 202,",
+            "missing-key, 401, ERR10075",
+            "invalid-key, 401, ERR10075",
+            "missing-header, 400, ERR11017",
+            "unknown-path, 404, ERR10007",
+            "proxy, 200,",
+            "no-headers, 400, ERR11017"
+    })
+    void defaultChainHandlesRoutedAndUnroutedRequests(String mode, int expectedStatus, String error) throws Exception {
         var savedHandlers = new HashMap<>(Handler.handlers);
         var savedChains = new HashMap<>(Handler.handlerListById);
         var savedDefault = Handler.defaultChain;
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/Stage/v1/pets", http -> {
+        var calls = new AtomicInteger();
+        server.createContext("/", http -> {
+            calls.incrementAndGet();
+            if (!"/Stage/v1/pets".equals(http.getRequestURI().getPath())) {
+                http.sendResponseHeaders(404, -1);
+                http.close();
+                return;
+            }
             byte[] body = ("\"routed-" + http.getRequestMethod() + "\"").getBytes(StandardCharsets.UTF_8);
             http.sendResponseHeaders(202, body.length);
             try (var out = http.getResponseBody()) {
@@ -38,7 +65,7 @@ class DefaultRoutingChainTest {
         });
         server.start();
         try {
-            boolean routed = "GET".equals(mode) || "POST".equals(mode);
+            boolean routed = !"proxy".equals(mode) && !"no-headers".equals(mode);
             var config = HandlerConfig.load();
             // Only initialize handlers used by the default chain. Unused standalone auth
             // providers require a separate configuration password.
@@ -56,7 +83,8 @@ class DefaultRoutingChainTest {
                 }
             });
             if (routed) {
-                Handler.handlers.put("security", new UnifiedSecurityMiddleware("unified-security-review"));
+                Handler.handlers.put("security", new UnifiedSecurityMiddleware("routing-security"));
+                Handler.handlers.put("apikey", new ApiKeyMiddleware("routing-apikey"));
             }
             Handler.initChains(config);
             Handler.initDefaultHandlers(config);
@@ -67,11 +95,21 @@ class DefaultRoutingChainTest {
                 assertTrue(chain.getChain().contains(Handler.handlers.get("security")));
             }
             var exchange = new LightLambdaExchange(new LambdaContext("routing"), chain);
-            var request = new APIGatewayProxyRequestEvent().withPath("/v1/pets")
-                    .withHttpMethod(routed ? mode : "GET");
+            var request = new APIGatewayProxyRequestEvent()
+                    .withPath("unknown-path".equals(mode) ? "/v1/unknown" : "/v1/pets")
+                    .withHttpMethod("POST".equals(mode) ? "POST" : "GET");
             if (routed) {
-                request.setHeaders(new HashMap<>(Map.of(HeaderKey.SERVICE_ID, "test")));
-                if ("POST".equals(mode)) request.setBody("{}");
+                var headers = new HashMap<String, String>();
+                headers.put(HeaderKey.SERVICE_ID, "test");
+                if (!"missing-key".equals(mode)) {
+                    headers.put("X-Key", "invalid-key".equals(mode) ? "wrong" : "fixture");
+                }
+                if (!"missing-header".equals(mode)) headers.put("X-Traceability-Id", "test");
+                if ("POST".equals(mode)) {
+                    headers.put("Content-Type", "application/json");
+                    request.setBody("{\"id\":1,\"name\":\"dog\"}");
+                }
+                request.setHeaders(headers);
             }
             if ("proxy".equals(mode)) {
                 request.setHeaders(new HashMap<>(Map.of("X-Traceability-Id", "test")));
@@ -79,13 +117,13 @@ class DefaultRoutingChainTest {
             exchange.setInitialRequest(request);
             exchange.executeChain();
             var result = exchange.getFinalizedResponse(false);
-            if ("no-headers".equals(mode)) {
-                // The test specification requires X-Traceability-Id.
-                assertEquals(400, result.getStatusCode(), result.getBody());
-                assertTrue(result.getBody().contains("ERR11017"));
+            assertEquals(routed && error == null ? 1 : 0, calls.get(), "downstream HTTP calls");
+            assertEquals(expectedStatus, result.getStatusCode(), result.getBody());
+            if (error != null) {
+                assertTrue(exchange.hasFailedState());
+                assertTrue(result.getBody().contains(error), result.getBody());
                 return;
             }
-            assertEquals(routed ? 202 : 200, result.getStatusCode(), result.getBody());
             assertEquals(routed ? "\"routed-" + mode + "\"" : "{\"id\":1,\"name\":\"doggy\"}", result.getBody());
             assertEquals("value3", MapUtil.getValueIgnoreCase(result.getHeaders(), "key3").orElseThrow());
             assertFalse(exchange.hasFailedState());
