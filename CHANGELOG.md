@@ -50,6 +50,8 @@ Earlier versions could log tokens, API keys and client secrets. The bundled `log
 
 ### Fixed
 
+- Auditing `responseBody` now reads the finalized response without interrupting delivery, including responses without headers.
+
 - Metrics diagnostics omit audit maps and tag values. Lambda client failures log the exception types in the cause chain without their messages.
 
 - Lambda proxy calls now return HTTP 502 with `ERR10086` for invocation failures, function errors and invalid backend responses, including a missing status code. Unknown routes retain HTTP 400. Logs identify the function and include the AWS request ID for function errors when available. See [#240](https://github.com/networknt/light-lambda-native/issues/240).

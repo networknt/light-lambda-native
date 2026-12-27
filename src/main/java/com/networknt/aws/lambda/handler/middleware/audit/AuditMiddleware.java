@@ -203,10 +203,12 @@ public class AuditMiddleware implements MiddlewareHandler {
 
     // Audit response body
     private void auditResponseBody(LightLambdaExchange exchange, Map<String, Object> auditMap) {
-        String responseBodyString = exchange.getResponse().getBody();
+        var response = exchange.getFinalizedResponse(true);
+        String responseBodyString = response.getBody();
         // mask the response body json string if mask is enabled.
         if(responseBodyString != null && !responseBodyString.isEmpty()) {
-            Optional<String> optionalContentType = MapUtil.getValueIgnoreCase(exchange.getResponse().getHeaders(), HeaderKey.CONTENT_TYPE);
+            Optional<String> optionalContentType = Optional.ofNullable(response.getHeaders())
+                    .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.CONTENT_TYPE));
             if(optionalContentType.isPresent()) {
                 String contentType = optionalContentType.orElse(null);
                 if(contentType.startsWith("application/json")) {
