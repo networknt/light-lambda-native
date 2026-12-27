@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### API Gateway headers and query parameters ([#215](https://github.com/networknt/light-lambda-native/issues/215))
+
+- Request and response rules, transformers, CORS, correlation IDs and client tokens now keep header writes consistent across both maps. An update replaces all case variants with one spelling and value. A null update removes the header. Absent multi-value header maps stay unset. Missing request or response sections in `header.yml` no longer prevent path rules from running.
+- `responseCors` now sets `Access-Control-Allow-Origin` from the request’s `Origin` even when the backend returns no headers. In custom chains, run `requestCors` first to reject disallowed origins. On its own, `responseCors` echoes any supplied origin.
+- A replacement `queryString` preserves repeated values when a rule returns the existing scalar value. To keep just one copy of `"2"`, return `["2"]`. Changed values replace the originals, and omitted names or empty arrays remove the parameter.
+- JSON arrays supply ordered query values, creating a multi-value query map if needed. The single-value map receives the last array element. Route variables exposed to rules for compatibility are excluded from the multi-value map unless also supplied in the query.
+- **Custom middleware:** the single-map helpers `HeaderMiddleware.removeHeaders`, `HeaderMiddleware.updateHeaders` and the two-argument `AbstractTransformerMiddleware.applyHeaders` remain available to direct callers. The built-in execution paths now use the dual-map helpers. Subclasses that relied on overrides of the single-map methods should apply their custom logic to both maps in `execute`.
+
 ### Upgrade warning for unified security
 
 Check each protected prefix in `unified-security.yml`. Register its authentication handlers in `handler.yml` and enable them in their own configurations. Unified security now rejects requests when the first matching prefix disallows the supplied scheme, has no supported scheme, or requires a missing or disabled handler. List deliberately public paths in `anonymousPrefixes`. See [#227](https://github.com/networknt/light-lambda-native/issues/227).

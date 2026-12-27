@@ -1,5 +1,6 @@
 package com.networknt.aws.lambda.handler.middleware.correlation;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
+import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.aws.lambda.utility.LoggerKey;
@@ -43,7 +44,7 @@ public class CorrelationMiddleware implements MiddlewareHandler {
         }
         if (cid == null && config.isAutogenCorrelationID()) {
             cid = this.getUUID();
-            exchange.getRequest().getHeaders().put(HeaderKey.CORRELATION, cid);
+            HeaderMaps.set(exchange.getRequest(), HeaderKey.CORRELATION, cid);
             exchange.addAttachment(CORRELATION_ATTACHMENT_KEY, cid);
             Optional<String> optionalTid = MapUtil.getValueIgnoreCase(exchange.getRequest().getHeaders(), HeaderKey.TRACEABILITY);
             String tid = optionalTid.orElse(null);

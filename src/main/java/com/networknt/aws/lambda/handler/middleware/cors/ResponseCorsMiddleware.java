@@ -3,6 +3,7 @@ package com.networknt.aws.lambda.handler.middleware.cors;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
+import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.config.Config;
 import com.networknt.cors.CorsConfig;
 import com.networknt.status.Status;
@@ -43,14 +44,10 @@ public class ResponseCorsMiddleware implements MiddlewareHandler {
         APIGatewayProxyResponseEvent responseEvent = exchange.getResponse();
         if(responseEvent != null) {
             if (LOG.isTraceEnabled()) LOG.trace("Response event is not null.");
-            var responseHeaders = responseEvent.getHeaders();
-            if (responseHeaders != null) {
-                if (LOG.isTraceEnabled()) LOG.trace("Response headers is not null.");
-                var requestHeaders = exchange.getReadOnlyRequest().getHeaders();
-                if (requestHeaders != null) {
-                    MapUtil.getValueIgnoreCase(requestHeaders, "Origin")
-                            .ifPresent(origin -> responseHeaders.put("Access-Control-Allow-Origin", origin));
-                }
+            var requestHeaders = exchange.getReadOnlyRequest().getHeaders();
+            if (requestHeaders != null) {
+                MapUtil.getValueIgnoreCase(requestHeaders, "Origin")
+                        .ifPresent(origin -> HeaderMaps.set(responseEvent, "Access-Control-Allow-Origin", origin));
             }
         }
         if(LOG.isTraceEnabled()) LOG.trace("RequestCorsMiddleware.executeMiddleware ends.");

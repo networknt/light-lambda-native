@@ -2,6 +2,7 @@ package com.networknt.aws.lambda.handler.middleware.token;
 
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
+import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.client.AuthServerConfig;
 import com.networknt.client.OAuthTokenClientCredentialConfig;
@@ -90,10 +91,10 @@ public class TokenMiddleware implements MiddlewareHandler {
                 Optional<String> optionalToken = MapUtil.getValueIgnoreCase(exchange.getRequest().getHeaders(), HeaderKey.AUTHORIZATION);
                 if(optionalToken.isEmpty()) {
                     LOG.trace("Adding client credentials token to Authorization header");
-                    exchange.getRequest().getHeaders().put(HeaderKey.AUTHORIZATION, "Bearer " + cachedJwt.getJwt());
+                    HeaderMaps.set(exchange.getRequest(), HeaderKey.AUTHORIZATION, "Bearer " + cachedJwt.getJwt());
                 } else {
                     LOG.trace("Adding client credentials token to X-Scope-Token header");
-                    exchange.getRequest().getHeaders().put(HeaderKey.SCOPE_TOKEN, "Bearer " + cachedJwt.getJwt());
+                    HeaderMaps.set(exchange.getRequest(), HeaderKey.SCOPE_TOKEN, "Bearer " + cachedJwt.getJwt());
                 }
             }
         }

@@ -24,6 +24,15 @@ public class SequenceAction implements IAction {
         }
         switch ((String) input.get(body)) {
             case "remove" -> result.put(headers, Map.of("remove", List.of("old")));
+            case "mixed-query" -> {
+                // A rule may edit and return the map it received.
+                Map<String, Object> query = (Map<String, Object>) input.get("queryParameters");
+                query.put("limit", "2");
+                query.remove("drop");
+                query.put("ids", List.of(1, 2, 2));
+                result.put("queryString", com.networknt.config.JsonMapper.toJson(query));
+            }
+            case "query" -> result.put("queryString", "{\"limit\":2,\"new\":\"value\"}");
             case "existing" -> {
                 Map<?, ?> current = (Map<?, ?>) input.get(headers);
                 result.put(headers, Map.of("remove", List.of("old"), "update", Map.of("First", current.get("Source"))));
