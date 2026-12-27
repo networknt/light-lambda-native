@@ -1,16 +1,53 @@
 package com.networknt.aws.lambda.handler.middleware.header;
 
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
+
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Function;
 
 /** Apply API Gateway header changes without disturbing unrelated repeated values. */
-public record HeaderMaps(Map<String, String> single, Map<String, List<String>> multi) {
+public final class HeaderMaps {
+    private Map<String, String> single;
+    private final Map<String, List<String>> multi;
+
+    public HeaderMaps(Map<String, String> single, Map<String, List<String>> multi) {
+        this.single = single;
+        this.multi = multi;
+    }
+
+    public Map<String, String> single() { return single; }
+    public Map<String, List<String>> multi() { return multi; }
+
+    public static void set(APIGatewayProxyRequestEvent event, String name, String value) {
+        var headers = write(event.getHeaders(), event.getMultiValueHeaders(), name, value);
+        event.setHeaders(headers.single());
+        event.setMultiValueHeaders(headers.multi());
+    }
+
+    public static void set(APIGatewayProxyResponseEvent event, String name, String value) {
+        var headers = write(event.getHeaders(), event.getMultiValueHeaders(), name, value);
+        event.setHeaders(headers.single());
+        event.setMultiValueHeaders(headers.multi());
+    }
+
+    private static HeaderMaps write(Map<String, String> single, Map<String, List<String>> multi,
+                                    String name, String value) {
+        // Existing callers retain the single-value map across token, correlation and CORS writes.
+        var headers = new HeaderMaps(single, multi == null ? null : new HashMap<>(multi));
+        try {
+            headers.set(name, value);
+        } catch (UnsupportedOperationException immutableHeaders) {
+            headers = copyOf(single, multi);
+            headers.set(name, value);
+        }
+        return headers;
+    }
+
     public static HeaderMaps copyOf(Map<String, String> single, Map<String, List<String>> multi) {
         // Event maps may be immutable. Repeated values are replaced, never edited in place.
         return new HeaderMaps(single == null ? null : new HashMap<>(single),
@@ -27,24 +64,25 @@ public record HeaderMaps(Map<String, String> single, Map<String, List<String>> m
 
     public void apply(List<String> removals, Map<String, String> updates) {
         remove(removals);
-        if (updates == null || updates.isEmpty()) return;
-        if (single != null) update(single, updates, Function.identity());
-        if (multi != null) update(multi, updates, Collections::singletonList);
+        if (updates != null) updates.forEach(this::set);
     }
 
-    private static <T> void update(Map<String, T> headers, Map<String, String> updates, Function<String, T> value) {
-        // Preserve the spelling of existing keys, including differently cased duplicates.
-        var byName = new HashMap<String, String>();
-        updates.forEach((name, replacement) -> byName.put(name.toLowerCase(Locale.ROOT), replacement));
-        var existing = new HashSet<String>();
-        headers.replaceAll((name, current) -> {
-            String key = name.toLowerCase(Locale.ROOT);
-            existing.add(key);
-            return byName.containsKey(key) ? value.apply(byName.get(key)) : current;
-        });
-        updates.forEach((name, replacement) -> {
-            String key = name.toLowerCase(Locale.ROOT);
-            if (existing.add(key)) headers.put(name, value.apply(byName.get(key)));
-        });
+    private void set(String name, String value) {
+        // Preserve an existing single-map spelling, but emit just one key in both maps.
+        String key = name.toLowerCase(Locale.ROOT);
+        String spelling = name;
+        if (single != null) {
+            for (String existing : single.keySet()) {
+                if (existing.toLowerCase(Locale.ROOT).equals(key)) {
+                    spelling = existing;
+                    break;
+                }
+            }
+        }
+        remove(List.of(name));
+        if (value == null) return;
+        if (single == null && multi == null) single = new HashMap<>();
+        if (single != null) single.put(spelling, value);
+        if (multi != null) multi.put(spelling, List.of(value));
     }
 }

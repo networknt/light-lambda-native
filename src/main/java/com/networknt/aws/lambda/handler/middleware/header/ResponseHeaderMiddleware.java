@@ -2,6 +2,7 @@ package com.networknt.aws.lambda.handler.middleware.header;
 
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.header.HeaderConfig;
 import com.networknt.status.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +37,9 @@ public class ResponseHeaderMiddleware extends HeaderMiddleware {
         APIGatewayProxyResponseEvent responseEvent = exchange.getResponse();
         if (responseEvent != null) {
             var headers = HeaderMaps.copyOf(responseEvent.getHeaders(), responseEvent.getMultiValueHeaders());
-            headers.apply(config.getResponseRemoveList(), config.getResponseUpdateMap());
+            if (config.getMappedConfig().get(HeaderConfig.RESPONSE) instanceof java.util.Map<?, ?>) {
+                headers.apply(config.getResponseRemoveList(), config.getResponseUpdateMap());
+            }
             var prefixes = config.getPathPrefixHeader();
             if (prefixes != null) {
                 String path = exchange.getReadOnlyRequest().getPath();
