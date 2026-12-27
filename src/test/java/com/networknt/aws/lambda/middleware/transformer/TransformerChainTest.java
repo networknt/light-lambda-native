@@ -245,4 +245,34 @@ class TransformerChainTest {
         assertEquals(multi ? Map.of("limit", List.of("2"), "new", List.of("value")) : null,
                 request.getMultiValueQueryStringParameters());
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preservesUntouchedQueriesAndSeparatesRouteVariables(boolean hasMulti) {
+        var request = new APIGatewayProxyRequestEvent().withHttpMethod("POST")
+                .withPath("/v1/pets/sequence").withBody("mixed-query")
+                .withPathParameters(Map.of("pet", "route", "both", "path"))
+                .withQueryStringParameters(new java.util.HashMap<>(Map.of(
+                        "pet", "route", "both", "path", "tag", "b", "limit", "1", "drop", "old")));
+        if (hasMulti) {
+            request.setMultiValueQueryStringParameters(Map.of(
+                    "tag", List.of("a", "b"), "limit", List.of("0", "1"),
+                    "both", List.of("query"), "drop", List.of("old")));
+        }
+        var exchange = new LightLambdaExchange(new LambdaContext("query"), null);
+        exchange.setInitialRequest(request);
+        new RequestTransformerMiddleware("reqtrans_test").execute(exchange);
+        var multi = request.getMultiValueQueryStringParameters();
+        var single = request.getQueryStringParameters();
+        assertNotNull(multi);
+        assertAll(
+                () -> assertEquals(hasMulti ? List.of("a", "b") : List.of("b"), multi.get("tag")),
+                () -> assertEquals(List.of("2"), multi.get("limit")),
+                () -> assertFalse(multi.containsKey("drop")),
+                () -> assertFalse(multi.containsKey("pet")),
+                () -> assertEquals("route", single.get("pet")),
+                () -> assertEquals(hasMulti ? List.of("query") : null, multi.get("both")),
+                () -> assertEquals(List.of("1", "2", "2"), multi.get("ids")),
+                () -> assertEquals("2", single.get("ids")));
+    }
 }
