@@ -4,7 +4,7 @@
 
 ### Transformer rule responses ([#220](https://github.com/networknt/light-lambda-native/issues/220))
 
-- Request and response validation rules can return a raw `errorMessage` with an integer `statusCode` from 400 through 599 and an optional `contentType`. A serialized error `Status` still takes precedence. Invalid results stop the chain with HTTP 500 (`ERR14004`).
+- Request and response validation rules can return a raw `errorMessage` with an integer `statusCode` from 400 through 599 and an optional `contentType`. A serialized error `Status` takes precedence when its HTTP status is also 400–599. Its original JSON is preserved unless a custom `StatusSerializer` is configured. If neither format supplies a valid error, the chain stops with HTTP 500 (`ERR14004`).
 - Direct request replies now honor `contentType`. Both direct replies and raw errors default to `application/json`.
 
 ### API Gateway headers and query parameters ([#215](https://github.com/networknt/light-lambda-native/issues/215))
