@@ -74,16 +74,19 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
         input.put(PATH_PARAMETERS, request.getPathParameters());
         input.put(METHOD, method);
         input.put(REQUEST_PATH, path);
-        if (method.equalsIgnoreCase(POST) || method.equalsIgnoreCase(PUT) || method.equalsIgnoreCase(PATCH)) {
-            input.put(REQUEST_BODY, request.getBody());
-        }
+        boolean includeRequestBody = method.equalsIgnoreCase(POST) || method.equalsIgnoreCase(PUT) || method.equalsIgnoreCase(PATCH);
         input.put(AUDIT_INFO, exchange.getAttachment(AUDIT_ATTACHMENT_KEY));
         input.put(STATUS_CODE, exchange.getStatusCode());
         for (String ruleId : rulesFor(executor, method, path, RESPONSE_TRANSFORM)) {
             try {
+                if (includeRequestBody && !input.containsKey(REQUEST_BODY)) {
+                    input.put(REQUEST_BODY, ruleBody(request.getBody(), request.getIsBase64Encoded()));
+                }
                 input.put(RESPONSE_HEADERS, response.getHeaders());
                 if (response.getBody() != null) {
-                    input.put(RESPONSE_BODY, response.getBody());
+                    input.put(RESPONSE_BODY, ruleBody(response.getBody(), response.getIsBase64Encoded()));
+                } else {
+                    input.remove(RESPONSE_BODY);
                 }
                 Map<String, Object> result = executor.getRuleEngine().executeRule(ruleId, input);
                 if (result.containsKey("validationError")) {
@@ -100,6 +103,7 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
                 }
                 if (result.get(RESPONSE_BODY) != null) {
                     response.setBody((String) result.get(RESPONSE_BODY));
+                    response.setIsBase64Encoded(false);
                 }
             } catch (Exception e) {
                 LOG.error("Response transformation rule {} failed", ruleId, e);
