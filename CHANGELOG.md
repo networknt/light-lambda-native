@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Upgrade warning for routed requests ([#223](https://github.com/networknt/light-lambda-native/issues/223))
+
+The default request chain now runs the configured OpenAPI and caller security checks before adding service credentials or routing HTTP requests. Previously accepted routes can now fail locally. Before upgrading, register routed operations in the Lambda specification, configure caller policies and move both `token` and `router` after `validator` in custom chains. See the [routing migration guide](doc/routing.md).
+
 ### Transformer rule responses ([#220](https://github.com/networknt/light-lambda-native/issues/220))
 
 - Request and response validation rules can return a raw `errorMessage` with an integer `statusCode` from 400 through 599 and an optional `contentType`. A serialized error `Status` takes precedence when its HTTP status is also 400–599. Its original JSON is preserved unless a custom `StatusSerializer` is configured. If neither format supplies a valid error, the chain stops with HTTP 500 (`ERR14004`).
