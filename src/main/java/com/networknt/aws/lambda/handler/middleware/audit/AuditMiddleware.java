@@ -108,6 +108,7 @@ public class AuditMiddleware implements MiddlewareHandler {
 
                 if (auditInfo1 != null && config.getAuditList() != null) {
                     for (String name : config.getAuditList()) {
+                        if (config.isMask() && isBodyField(name)) continue;
                         Object object = auditInfo1.get(name);
                         if(object != null) {
                             auditMap.put(name, object);
@@ -139,6 +140,7 @@ public class AuditMiddleware implements MiddlewareHandler {
 
     private void auditFields(Map<String, Object> auditInfo, Map<String, Object> auditMap) {
         for (String name : config.getAuditList()) {
+            if (config.isMask() && isBodyField(name)) continue;
             Object value = auditInfo.get(name);
             boolean needApplyMask = config.isMask() && value instanceof String;
             auditMap.put(name, needApplyMask ? Mask.maskRegex((String) value, MASK_KEY, name) : value);
@@ -179,59 +181,60 @@ public class AuditMiddleware implements MiddlewareHandler {
         }
     }
 
-    // Audit request body automatically if body handler enabled
-    private void auditRequestBody(LightLambdaExchange exchange, Map<String, Object> auditMap) {
-        var request = exchange.getRequest();
-        String requestBodyString = request.getBody();
-        if (requestBodyString != null && !requestBodyString.isEmpty()) {
-            if (Boolean.TRUE.equals(request.getIsBase64Encoded())) {
-                auditMap.put(REQUEST_BODY_KEY, BASE64_BODY_OMITTED);
-                return;
-            }
-            Optional<String> optionalContentType = MapUtil.getValueIgnoreCase(exchange.getRequest().getHeaders(), HeaderKey.CONTENT_TYPE);
-            if(optionalContentType.isPresent()) {
-                String contentType = optionalContentType.get();
-                if(contentType.startsWith("application/json")) {
-                    if(config.isMask()) requestBodyString = Mask.maskJson(requestBodyString, REQUEST_BODY_KEY);
-                } else if(contentType.startsWith("text") || contentType.startsWith("application/xml")) {
-                    if(config.isMask()) requestBodyString = Mask.maskString(requestBodyString, REQUEST_BODY_KEY);
-                } else {
-                    LOG.error("Incorrect request content type " + contentType);
-                }
-            }
-            if(requestBodyString.length() > config.getRequestBodyMaxSize()) {
-                requestBodyString = requestBodyString.substring(0, config.getRequestBodyMaxSize());
-            }
-            auditMap.put(REQUEST_BODY_KEY, requestBodyString);
-        }
+    private static boolean isBodyField(String name) {
+        return REQUEST_BODY_KEY.equals(name) || RESPONSE_BODY_KEY.equals(name);
     }
 
-    // Audit response body
+    private void auditRequestBody(LightLambdaExchange exchange, Map<String, Object> auditMap) {
+        var request = exchange.getRequest();
+        auditBody(auditMap, REQUEST_BODY_KEY, request.getBody(), request.getIsBase64Encoded(),
+                request.getHeaders(), config.getRequestBodyMaxSize());
+    }
+
     private void auditResponseBody(LightLambdaExchange exchange, Map<String, Object> auditMap) {
         var response = exchange.getFinalizedResponse(true);
-        String responseBodyString = response.getBody();
-        if (responseBodyString != null && !responseBodyString.isEmpty()) {
-            if (Boolean.TRUE.equals(response.getIsBase64Encoded())) {
-                auditMap.put(RESPONSE_BODY_KEY, BASE64_BODY_OMITTED);
+        auditBody(auditMap, RESPONSE_BODY_KEY, response.getBody(), response.getIsBase64Encoded(),
+                response.getHeaders(), config.getResponseBodyMaxSize());
+    }
+
+    private void auditBody(Map<String, Object> audit, String key, String body, Boolean encoded,
+                           Map<String, String> headers, int limit) {
+        if (body == null || body.isEmpty()) return;
+        if (Boolean.TRUE.equals(encoded)) {
+            audit.put(key, BASE64_BODY_OMITTED);
+            return;
+        }
+        if (config.isMask()) {
+            String type = Optional.ofNullable(headers)
+                    .flatMap(h -> MapUtil.getValueIgnoreCase(h, HeaderKey.CONTENT_TYPE))
+                    .orElse("").split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+            body = maskedBody(body, key, type);
+            if (body == null) {
+                audit.put(key, "[body omitted]");
                 return;
             }
-            Optional<String> optionalContentType = Optional.ofNullable(response.getHeaders())
-                    .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.CONTENT_TYPE));
-            if(optionalContentType.isPresent()) {
-                String contentType = optionalContentType.orElse(null);
-                if(contentType.startsWith("application/json")) {
-                    if(config.isMask()) responseBodyString =Mask.maskJson(responseBodyString, RESPONSE_BODY_KEY);
-                } else if(contentType.startsWith("text") || contentType.startsWith("application/xml")) {
-                    if(config.isMask()) responseBodyString = Mask.maskString(responseBodyString, RESPONSE_BODY_KEY);
-                } else {
-                    LOG.error("Incorrect response content type " + contentType);
-                }
-            }
-            if(responseBodyString.length() > config.getResponseBodyMaxSize()) {
-                responseBodyString = responseBodyString.substring(0, config.getResponseBodyMaxSize());
-            }
-            auditMap.put(RESPONSE_BODY_KEY, responseBodyString);
         }
+        audit.put(key, body.substring(0, Math.min(body.length(), limit)));
+    }
+
+    private static String maskedBody(String body, String key, String type) {
+        try {
+            if ("application/json".equals(type) || (type.contains("/") && type.endsWith("+json"))) {
+                String masked = Mask.maskJson(body, key);
+                // A missing or unmatched rule can return the original JSON with different whitespace.
+                var mapper = Config.getInstance().getMapper();
+                if (masked == null || masked.equals(body)
+                        || Objects.equals(mapper.readTree(body), mapper.readTree(masked))) return null;
+                return masked;
+            }
+            if (type.startsWith("text/") || "application/xml".equals(type)) {
+                String masked = Mask.maskString(body, key);
+                return body.equals(masked) ? null : masked;
+            }
+        } catch (Exception ignored) {
+            // Parsing failures may contain the original payload. Never log their details.
+        }
+        return null;
     }
 
     // Audit query parameters
