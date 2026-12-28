@@ -1,5 +1,29 @@
 [
   {
+    "name": "com.github.benmanes.caffeine.cache.SSMS",
+    "fields": [{ "name": "FACTORY" }]
+  },
+  {
+    "name": "com.github.benmanes.caffeine.cache.PSMS",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.github.benmanes.caffeine.cache.SSMSW",
+    "fields": [{ "name": "FACTORY" }]
+  },
+  {
+    "name": "com.github.benmanes.caffeine.cache.PSWMS",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.jsonoverlay.MapOverlay$1",
+    "methods": [{ "name": "getOverlay", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.jsonoverlay.ListOverlay$1",
+    "methods": [{ "name": "getOverlay", "parameterTypes": [] }]
+  },
+  {
     "name": "com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent",
     "methods": [
       { "name": "<init>", "parameterTypes": [] }
@@ -145,11 +169,144 @@
     "allPublicMethods": true
   },
   {
-    "name": "com.networknt.aws.lambda.handler.middleware.header.HeaderMiddleware",
+    "name": "com.networknt.header.HeaderRequestConfig",
     "allDeclaredConstructors": true,
-    "allPublicConstructors": true,
-    "allDeclaredMethods": true,
+    "allDeclaredFields": true,
     "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.header.HeaderResponseConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.header.HeaderPathPrefixConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.header.HeaderConfig$HeaderRemoveDeserializer",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.header.HeaderConfig$HeaderUpdateDeserializer",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.security.SecurityJwtConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.security.SecurityJwtConfig$CertificateDeserializer",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.client.RequestConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.TlsConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthDerefConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthSignConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthSignKeyConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthTokenConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OauthTokenCacheConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthTokenAuthorizationCodeConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthTokenClientCredentialConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthTokenRefreshTokenConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthTokenExchangeConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.OAuthTokenKeyConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.client.AuthServerConfig",
+    "allDeclaredConstructors": true,
+    "allDeclaredFields": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "com.networknt.aws.lambda.handler.cache.CacheExplorerHandler",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.aws.lambda.handler.middleware.cors.RequestCorsMiddleware",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.aws.lambda.handler.middleware.cors.ResponseCorsMiddleware",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.aws.lambda.handler.middleware.header.RequestHeaderMiddleware",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
+  },
+  {
+    "name": "com.networknt.aws.lambda.handler.middleware.header.ResponseHeaderMiddleware",
+    "methods": [{ "name": "<init>", "parameterTypes": [] }]
   },
   {
     "name": "com.networknt.aws.lambda.handler.middleware.limit.LimitMiddleware",
