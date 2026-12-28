@@ -96,6 +96,8 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
             return new Status(MISSING_PATH_PREFIX_AUTH, path);
         }
 
+        Status headerError = SecurityHeaders.check(exchange.getRequest(), HeaderKey.AUTHORIZATION);
+        if (headerError != null) return headerError;
         String authorization = Optional.ofNullable(exchange.getRequest().getHeaders())
                 .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.AUTHORIZATION)).orElse(null);
         if (authorization == null) {

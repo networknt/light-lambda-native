@@ -91,6 +91,9 @@ public class JwtVerifyMiddleware implements MiddlewareHandler {
     }
 
     public Status handleJwt(LightLambdaExchange exchange, String pathPrefix, String reqPath, List<String> jwkServiceIds) {
+        Status headerError = SecurityHeaders.check(exchange.getRequest(), HeaderKey.AUTHORIZATION,
+                SCOPE_TOKEN, Constants.CALLER_ID_STRING);
+        if (headerError != null) return headerError;
         Map<String, Object> auditInfo = null;
         Map<String, String> headerMap = exchange.getRequest().getHeaders();
         if (headerMap == null) {
