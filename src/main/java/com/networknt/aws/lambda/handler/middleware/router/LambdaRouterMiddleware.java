@@ -27,6 +27,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -105,7 +107,7 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                     try {
                         HttpRequest.Builder builder = request.initBuilder(destination,
                                 HttpMethod.valueOf(requestEvent.getHttpMethod()));
-                        copyRequestHeaders(requestEvent.getHeaders(), builder);
+                        copyRequestHeaders(requestEvent, builder);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
                         HttpResponse<String> response = (HttpResponse<String>) request.send(builder,
                                 HttpResponse.BodyHandlers.ofString());
@@ -146,7 +148,7 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                             }
                             builder.method(requestEvent.getHttpMethod(), HttpRequest.BodyPublishers.ofByteArray(bytes));
                         }
-                        copyRequestHeaders(requestEvent.getHeaders(), builder);
+                        copyRequestHeaders(requestEvent, builder);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
                         HttpResponse<String> response = (HttpResponse<String>) request.send(builder,
                                 HttpResponse.BodyHandlers.ofString());
@@ -184,14 +186,30 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
         }
     }
 
-    private static void copyRequestHeaders(Map<String, String> headers, HttpRequest.Builder builder) {
-        headers.forEach((name, value) -> {
-            switch (name.toLowerCase(Locale.ROOT)) {
-                // The JDK client owns the destination, framing and protocol negotiation.
-                case "host", "connection", "content-length", "expect", "upgrade", "transfer-encoding" -> { }
-                default -> builder.header(name, value);
-            }
+    private static final Set<String> TRANSPORT_HEADERS = Set.of("host", "expect", "content-length",
+            "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
+            "transfer-encoding", "upgrade", "proxy-connection");
+
+    private static void copyRequestHeaders(APIGatewayProxyRequestEvent request, HttpRequest.Builder builder) {
+        var excluded = new HashSet<>(TRANSPORT_HEADERS);
+        request.getHeaders().forEach((name, value) -> {
+            if ("connection".equalsIgnoreCase(name)) excludeConnectionOptions(excluded, value);
         });
+        if (request.getMultiValueHeaders() != null) {
+            request.getMultiValueHeaders().forEach((name, values) -> {
+                if ("connection".equalsIgnoreCase(name) && values != null) {
+                    values.forEach(value -> excludeConnectionOptions(excluded, value));
+                }
+            });
+        }
+        request.getHeaders().forEach((name, value) -> {
+            if (!excluded.contains(name.toLowerCase(Locale.ROOT))) builder.header(name, value);
+        });
+    }
+
+    private static void excludeConnectionOptions(Set<String> excluded, String value) {
+        if (value == null) return;
+        for (String option : value.split(",")) excluded.add(option.trim().toLowerCase(Locale.ROOT));
     }
 
     protected String resolveHost(String serviceId) {
