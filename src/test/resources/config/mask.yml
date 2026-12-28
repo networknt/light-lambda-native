@@ -1,0 +1,10 @@
+string:
+  requestBody:
+    "fixture-secret": "[redacted]"
+  responseBody:
+    "fixture-secret": "[redacted]"
+json:
+  requestBody:
+    "$.password": "(.*)"
+  responseBody:
+    "$.password": "(.*)"

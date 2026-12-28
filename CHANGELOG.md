@@ -71,6 +71,8 @@ Earlier versions could log tokens, API keys and client secrets. The bundled `log
 
 ### Fixed
 
+- With body masking enabled, audit logs use `[body omitted]` for missing or unsupported media types, failed masking and unchanged bodies. JSON including `+json`, text and application/xml are recognized case-insensitively. Configure requestBody and responseBody mask rules before enabling logging. See [#276](https://github.com/networknt/light-lambda-native/issues/276).
+
 - The router filters a fixed set of transport headers. Names in Connection no longer suppress application headers.
 - Audit records use `[base64 body omitted]` for nonempty Base64 request and response bodies. Ignore empty entries in response Content-Encoding when deciding whether to return text.
 
