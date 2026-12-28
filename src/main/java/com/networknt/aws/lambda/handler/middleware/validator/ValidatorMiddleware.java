@@ -1,6 +1,7 @@
 package com.networknt.aws.lambda.handler.middleware.validator;
 
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
+import com.networknt.aws.lambda.handler.middleware.RoutedBody;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.middleware.specification.OpenApiMiddleware;
 import com.networknt.aws.lambda.validator.RequestValidator;
@@ -53,6 +54,8 @@ public class ValidatorMiddleware implements MiddlewareHandler {
             if (LOG.isDebugEnabled()) LOG.debug("ValidatorMiddleware.execute ends with an error.");
             return new Status(STATUS_MISSING_OPENAPI_OPERATION);
         }
+        Status error = RoutedBody.decodeJson(exchange.getRequest());
+        if (error != null) return error;
         Status status = requestValidator.validateRequest(requestPath, exchange.getRequest(), openApiOperation);
         if(status != null) {
             if (LOG.isDebugEnabled()) LOG.debug("ValidatorHandler.handleRequest ends with an error.");
