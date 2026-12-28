@@ -191,8 +191,8 @@ For a name in the API Gateway multi-value query map, the HTTP router forwards th
 
 ### Routed HTTP response bodies
 
-The router preserves compressed or binary responses as Base64 with `isBase64Encoded: true`. The same applies to missing or unknown media types, invalid UTF-8, and charsets other than UTF-8. Backends returning ordinary UTF-8 text should send an explicit text, JSON, XML or JavaScript content type. Empty responses remain empty. The router drops transport headers including Content-Length.
+The router returns uncompressed, valid UTF-8 as text even if Content-Type is missing or unfamiliar. Compressed bytes and invalid UTF-8 use Base64 with `isBase64Encoded: true`. Empty responses remain empty. The router drops transport headers including Content-Length. Audit logging omits Base64 response bodies.
 
 For REST API Lambda proxy integrations, [configure binary media types in API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/lambda-proxy-binary-media.html). Include compressed responses even when the underlying type is JSON. Check the first media type in the client's Accept header. Test browsers and review payload limits because Base64 increases the size of the Lambda response.
 
-Response transformation rules still run. For opaque HTTP responses they receive `responseBodyBase64` instead of `responseBody`. Review custom rules that require text before upgrading. Header updates and validation rejections remain supported. Returning a text body replacement for opaque data fails with `ERR14004`. See [#265](https://github.com/networknt/light-lambda-native/issues/265).
+Response transformation rules still run. For opaque HTTP responses they receive `responseBodyBase64` instead of `responseBody`. Each matching rule must either reject the response or explicitly return `acceptOpaqueResponse: true` after applying its policy. Header-only rules can opt in. A missing opt-in or a text replacement fails with `ERR14004`. If a rule requires plain text, configure the upstream service to return uncompressed UTF-8 on that route. See [#265](https://github.com/networknt/light-lambda-native/issues/265).

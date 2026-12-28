@@ -22,7 +22,11 @@ public class SequenceAction implements IAction {
             Map<?, ?> current = (Map<?, ?>) input.get(headers);
             switch (String.valueOf(current.get("content-type"))) {
                 case "application/pdf" -> result.put(body, "replacement");
-                case "image/png" -> result.put(headers, Map.of("update", Map.of("X-Checked", "yes")));
+                case "image/png" -> {
+                    result.put("acceptOpaqueResponse", true);
+                    result.put(headers, Map.of("update", Map.of("X-Checked", "yes")));
+                }
+                case "text/plain" -> { } // A text-only rule that did not inspect the opaque body.
                 default -> {
                     result.put("validationError", true);
                     result.put("errorMessage", "denied");

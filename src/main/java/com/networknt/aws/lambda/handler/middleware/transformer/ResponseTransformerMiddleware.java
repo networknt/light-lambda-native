@@ -95,13 +95,14 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
                 if (result.containsKey("validationError")) {
                     return rejectValidation(exchange, result);
                 }
+                // A text-only rule can silently do nothing when responseBody is absent.
+                // Require explicit consent from every matching rule, even a no-op.
+                if (opaque && (!Boolean.TRUE.equals(result.get("acceptOpaqueResponse"))
+                        || result.get(RESPONSE_BODY) != null)) {
+                    return failResponse(exchange, new Status("ERR14004"));
+                }
                 if (!(Boolean) result.get(RuleConstants.RESULT)) {
                     continue;
-                }
-                // Run all rules, including validation and header rules, but never mix text
-                // replacements with the metadata and bytes of an opaque response.
-                if (opaque && result.get(RESPONSE_BODY) != null) {
-                    return failResponse(exchange, new Status("ERR14004"));
                 }
                 if (result.get(RESPONSE_HEADERS) != null) {
                     var headers = applyHeaders(response.getHeaders(), response.getMultiValueHeaders(),
