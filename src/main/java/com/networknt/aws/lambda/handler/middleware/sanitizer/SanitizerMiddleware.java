@@ -54,7 +54,7 @@ public class SanitizerMiddleware implements MiddlewareHandler {
 
         if (config.isBodyEnabled() && ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)
                 || "PATCH".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method))) {
-            boolean restoreEncoding = RoutedBody.encodedProxyDelete(exchange.getRequest());
+            boolean restoreEncoding = RoutedBody.encodedProxyJson(exchange.getRequest());
             Status error = RoutedBody.decodeForChecks(exchange.getRequest());
             if (error != null) return error;
             String body = exchange.getRequest().getBody();

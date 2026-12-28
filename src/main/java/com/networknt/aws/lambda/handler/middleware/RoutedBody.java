@@ -40,14 +40,18 @@ public final class RoutedBody {
     /** Check the coding before any rule reads the body or service credentials are acquired. */
     public static Status checkEncoding(APIGatewayProxyRequestEvent request) {
         if (!isRoutedJson(request)) return null;
+        return checkJsonEncoding(request);
+    }
+
+    private static Status checkJsonEncoding(APIGatewayProxyRequestEvent request) {
         var multi = request.getMultiValueHeaders();
-        boolean encoded = request.getHeaders().entrySet().stream().anyMatch(entry ->
+        boolean encoded = request.getHeaders() != null && request.getHeaders().entrySet().stream().anyMatch(entry ->
                 "Content-Encoding".equalsIgnoreCase(entry.getKey()) && unsupported(entry.getValue()));
         if (encoded || (multi != null && multi.entrySet().stream().anyMatch(entry ->
                 "Content-Encoding".equalsIgnoreCase(entry.getKey()) && entry.getValue() != null
                         && entry.getValue().stream().anyMatch(RoutedBody::unsupported)))) {
             return new Status(415, "ERR_UNSUPPORTED_CONTENT_ENCODING", "UNSUPPORTED_CONTENT_ENCODING",
-                    "Routed JSON requires an absent or identity Content-Encoding. Send uncompressed JSON.");
+                    "JSON requires an absent or identity Content-Encoding. Send uncompressed JSON.");
         }
         return null;
     }
@@ -60,14 +64,19 @@ public final class RoutedBody {
         return decode(request);
     }
 
-    /** DELETE proxy events retain their transport encoding outside sanitizer and validator checks. */
-    public static boolean encodedProxyDelete(APIGatewayProxyRequestEvent request) {
-        return "DELETE".equalsIgnoreCase(request.getHttpMethod()) && request.getBody() != null
+    /** JSON proxy events retain their transport encoding outside sanitizer and validator checks. */
+    public static boolean encodedProxyJson(APIGatewayProxyRequestEvent request) {
+        String method = request.getHttpMethod();
+        return ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)
+                || "PATCH".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method))
+                && request.getBody() != null
                 && Boolean.TRUE.equals(request.getIsBase64Encoded()) && !isRoutedJson(request) && isJson(request);
     }
 
     public static Status decodeForChecks(APIGatewayProxyRequestEvent request) {
-        return encodedProxyDelete(request) ? decode(request) : decodeJson(request);
+        if (!encodedProxyJson(request)) return decodeJson(request);
+        Status error = checkJsonEncoding(request);
+        return error == null ? decode(request) : error;
     }
 
     private static Status decode(APIGatewayProxyRequestEvent request) {

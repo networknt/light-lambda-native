@@ -10,6 +10,10 @@ The default request chain now runs the configured OpenAPI and caller security ch
 
 Send routed JSON without compression. Unsupported Content-Encoding now returns HTTP 415 (`ERR_UNSUPPORTED_CONTENT_ENCODING`) before service credentials or forwarding. A matching request rule that reads the body can trigger this rejection before audit and authentication. API Gateway Base64 transport is still supported.
 
+### Request bodies ([#273](https://github.com/networknt/light-lambda-native/issues/273))
+
+HTTP services now receive supplied DELETE payloads. Body sanitization includes DELETE. Proxy POST, PUT, PATCH and DELETE requests now undergo JSON sanitization and validation even with Base64 transport. Functions receive the sanitized payload in the original encoding. Specify a non-JSON Content-Type for binary bodies and send JSON without compression to avoid HTTP 415.
+
 ### Transformer rule responses ([#220](https://github.com/networknt/light-lambda-native/issues/220))
 
 - Request and response validation rules can return a raw `errorMessage` with an integer `statusCode` from 400 through 599 and an optional `contentType`. A serialized error `Status` takes precedence when its HTTP status is also 400–599. Its original JSON is preserved unless a custom `StatusSerializer` is configured. If neither format supplies a valid error, the chain stops with HTTP 500 (`ERR14004`).

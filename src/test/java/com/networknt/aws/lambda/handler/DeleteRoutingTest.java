@@ -30,6 +30,25 @@ class DeleteRoutingTest {
     private static final String SANITIZED = "{\"name\":\"O\\\\'Brien\"}";
 
     @ParameterizedTest
+    @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
+    void sanitizesBase64WithoutValidatorAndRejectsCompressedJson(String method) {
+        for (boolean compressed : new boolean[]{false, true}) {
+            var exchange = new LightLambdaExchange(new LambdaContext("proxy"), null);
+            var headers = new HashMap<>(Map.of("Content-Type", "application/json"));
+            if (compressed) headers.put("content-encoding", "gzip");
+            var request = new APIGatewayProxyRequestEvent().withHttpMethod(method).withPath("/v1/pets")
+                    .withHeaders(headers).withIsBase64Encoded(true)
+                    .withBody(Base64.getEncoder().encodeToString(JSON.getBytes(StandardCharsets.UTF_8)));
+            exchange.setInitialRequest(request);
+            var status = new SanitizerMiddleware("sanitizer_test").execute(exchange);
+            assertEquals(compressed ? 415 : 200, status.getStatusCode());
+            assertTrue(request.getIsBase64Encoded());
+            if (!compressed) assertEquals(SANITIZED,
+                    new String(Base64.getDecoder().decode(request.getBody()), StandardCharsets.UTF_8));
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"plain", "encoded", "binary", "optional", "required", "invalid"})
     void sendsCheckedBytes(String mode) throws Exception {
         var previous = OpenApiMiddleware.helper;
@@ -94,18 +113,18 @@ class DeleteRoutingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void sanitizesProxyPayloadWithoutChangingTransport(boolean encoded) {
+    @org.junit.jupiter.params.provider.CsvSource({"DELETE,true","DELETE,false","POST,true","PUT,true","PATCH,true"})
+    void sanitizesProxyPayloadWithoutChangingTransport(String method, boolean encoded) {
         var previous = OpenApiMiddleware.helper;
         try {
             var chain = new Chain();
             chain.addChainable(new OpenApiMiddleware());
             OpenApiMiddleware.helper = new OpenApiHelper("""
                     {"openapi":"3.0.0","info":{"title":"delete","version":"1"},
-                     "paths":{"/v1/pets":{"delete":{"operationId":"remove",
+                     "paths":{"/v1/pets":{"%s":{"operationId":"remove",
                      "requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object"}}}},
                      "responses":{"204":{"description":"ok"}}}}}}
-                    """);
+                    """.formatted(method.toLowerCase(java.util.Locale.ROOT)));
             var proxy = new AtomicReference<APIGatewayProxyRequestEvent>();
             chain.addChainable(new SanitizerMiddleware("sanitizer_test"));
             chain.addChainable(new ValidatorMiddleware());
@@ -121,7 +140,7 @@ class DeleteRoutingTest {
             });
             chain.setFinalized(true);
             var exchange = new LightLambdaExchange(new LambdaContext("proxy"), chain);
-            exchange.setInitialRequest(new APIGatewayProxyRequestEvent().withHttpMethod("DELETE").withPath("/v1/pets")
+            exchange.setInitialRequest(new APIGatewayProxyRequestEvent().withHttpMethod(method).withPath("/v1/pets")
                     .withHeaders(new HashMap<>(Map.of("Content-Type", "application/json"))).withIsBase64Encoded(encoded)
                     .withBody(encoded ? Base64.getEncoder().encodeToString(JSON.getBytes(StandardCharsets.UTF_8)) : JSON));
             exchange.executeChain();

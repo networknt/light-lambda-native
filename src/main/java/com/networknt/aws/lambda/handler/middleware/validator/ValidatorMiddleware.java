@@ -55,7 +55,7 @@ public class ValidatorMiddleware implements MiddlewareHandler {
             return new Status(STATUS_MISSING_OPENAPI_OPERATION);
         }
         var request = exchange.getRequest();
-        if (RoutedBody.encodedProxyDelete(request)) request = request.clone();
+        if (RoutedBody.encodedProxyJson(request)) request = request.clone();
         Status error = RoutedBody.decodeForChecks(request);
         if (error != null) return error;
         // The dependency skips validation entirely for null bodies.
