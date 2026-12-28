@@ -57,6 +57,13 @@ public class ApiKeyMiddleware implements MiddlewareHandler {
     public Status handleApiKey(LightLambdaExchange exchange, String requestPath) {
         LOG.trace("requestPath = {}", requestPath);
         if (config.getPathPrefixAuths() != null) {
+            // Check every applicable header before the first successful key can end the search.
+            for (ApiKey entry : config.getPathPrefixAuths()) {
+                if (requestPath.startsWith(entry.getPathPrefix())) {
+                    Status error = SecurityHeaders.check(exchange.getRequest(), entry.getHeaderName());
+                    if (error != null) return error;
+                }
+            }
             boolean matched = false;
             boolean found = false;
             // iterate all the ApiKey entries to find if any of them matches the request path.

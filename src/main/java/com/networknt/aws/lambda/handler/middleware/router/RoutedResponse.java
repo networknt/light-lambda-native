@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
-import java.util.Map;
+import java.util.List;
 import java.util.Set;
 
 import static java.util.Base64.getEncoder;
@@ -34,7 +34,8 @@ public final class RoutedResponse {
     static APIGatewayProxyResponseEvent convert(LightLambdaExchange exchange, HttpResponse<?> response) {
         byte[] bytes = (byte[]) response.body();
         var result = new APIGatewayProxyResponseEvent().withStatusCode(response.statusCode())
-                .withHeaders(headers(response.headers())).withIsBase64Encoded(false);
+                .withIsBase64Encoded(false);
+        headers(response.headers(), result);
         if (bytes.length == 0) return result.withBody("");
         if (isText(response.headers())) {
             try {
@@ -58,17 +59,21 @@ public final class RoutedResponse {
         return true;
     }
 
-    private static Map<String, String> headers(HttpHeaders headers) {
+    private static void headers(HttpHeaders headers, APIGatewayProxyResponseEvent response) {
         var excluded = new HashSet<>(TRANSPORT_HEADERS);
         for (String field : headers.allValues("Connection")) {
             for (String name : field.split(",")) excluded.add(name.trim().toLowerCase(Locale.ROOT));
         }
-        var result = new HashMap<String, String>();
+        var single = new HashMap<String, String>();
+        var multi = new HashMap<String, List<String>>();
         headers.map().forEach((name, values) -> {
             if (!excluded.contains(name.toLowerCase(Locale.ROOT)) && !values.isEmpty()) {
-                result.put(name, name.equalsIgnoreCase("Content-Encoding") ? String.join(", ", values) : values.get(0));
+                // Gateway merges identical name/value pairs across the two maps.
+                single.put(name, values.get(0));
+                multi.put(name, List.copyOf(values));
             }
         });
-        return result;
+        response.setHeaders(single);
+        response.setMultiValueHeaders(multi);
     }
 }

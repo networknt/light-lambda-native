@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -85,28 +86,27 @@ public class SanitizerMiddleware implements MiddlewareHandler {
      * @param exchange the current exchange
      */
     private void sanitizeHeaders(LightLambdaExchange exchange) {
-        Map<String, String> headerMap = exchange.getRequest().getHeaders();
-        if (headerMap == null) {
-            return;
+        var request = exchange.getRequest();
+        if (request.getHeaders() != null) {
+            var single = new HashMap<>(request.getHeaders());
+            single.replaceAll(this::encodeHeader);
+            request.setHeaders(single);
         }
-        for (Map.Entry<String, String> entry : headerMap.entrySet()) {
-            // if ignore list exists, it will take the precedence.
-            if (config.getHeaderAttributesToIgnore() != null && config.getHeaderAttributesToIgnore().stream().anyMatch(entry.getKey()::equalsIgnoreCase)) {
-                LOG.trace("Ignore header {} as it is in the ignore list.", entry.getKey());
-                continue;
-            }
+        if (request.getMultiValueHeaders() != null) {
+            var multi = new HashMap<>(request.getMultiValueHeaders());
+            multi.replaceAll((name, values) -> values == null ? null :
+                    values.stream().map(value -> encodeHeader(name, value)).toList());
+            request.setMultiValueHeaders(multi);
+        }
+    }
 
-            if (config.getHeaderAttributesToEncode() != null) {
-                if (config.getHeaderAttributesToEncode().stream().anyMatch(entry.getKey()::equalsIgnoreCase)) {
-                    LOG.trace("Encode header {} as it is not in the ignore list and it is in the encode list.", entry.getKey());
-                    entry.setValue(headerEncoder.applyEncoding(entry.getValue()));
-                }
-            } else {
-                // no attributes to encode, encode everything except the ignore list.
-                LOG.trace("Encode header {} as it is not in the ignore list and the encode list is null.", entry.getKey());
-                entry.setValue(headerEncoder.applyEncoding(entry.getValue()));
-            }
-        }
+    private String encodeHeader(String name, String value) {
+        if (value == null) return null;
+        var ignore = config.getHeaderAttributesToIgnore();
+        if (ignore != null && ignore.stream().anyMatch(name::equalsIgnoreCase)) return value;
+        var encode = config.getHeaderAttributesToEncode();
+        if (encode != null && encode.stream().noneMatch(name::equalsIgnoreCase)) return value;
+        return headerEncoder.applyEncoding(value);
     }
 
     /**

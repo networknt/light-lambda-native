@@ -51,6 +51,8 @@ public class BasicAuthMiddleware implements MiddlewareHandler {
     @Override
     public Status execute(LightLambdaExchange exchange) {
         if(LOG.isDebugEnabled()) LOG.debug("BasicAuthMiddleware.execute starts.");
+        Status headerError = SecurityHeaders.check(exchange.getRequest(), HeaderKey.AUTHORIZATION);
+        if (headerError != null) return headerError;
         Optional<String> optionalAuth = Optional.ofNullable(exchange.getRequest().getHeaders())
             .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.AUTHORIZATION));
         String requestPath = exchange.getRequest().getPath();
