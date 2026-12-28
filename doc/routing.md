@@ -31,3 +31,7 @@ The sample `values.yml` enables the sanitizer. Routed requests now pass through 
 - Set `sanitizer.bodyEnabled: false` or `sanitizer.headerEnabled: false` to disable the corresponding encoding. Set `sanitizer.enabled: false` to disable both. These settings also affect non-routed requests using this sanitizer.
 - When using a validator version that looks up the exact header spelling, normalize the header name to `Content-Type` at ingress. Otherwise non-JSON bodies with lowercase `content-type` can be parsed as JSON and rejected with HTTP 400.
 - Local rejections stop the chain before `responseCors`. Browsers may hide the error body even for an allowed origin. If browser clients need these errors, configure CORS for error responses at the gateway using the same origin allowlist and test both allowed and denied origins.
+
+## Request content encoding
+
+Send routed JSON uncompressed. If a JSON request still carries a non-identity `Content-Encoding` when it reaches Lambda, the request stops with HTTP 415 (`ERR_UNSUPPORTED_CONTENT_ENCODING`) before token acquisition or forwarding. This applies to `application/json`, `+json` subtypes and the default when Content-Type is absent. API Gateway Base64 transport remains supported. The router does not decompress binary bodies. See [#265](https://github.com/networknt/light-lambda-native/issues/265).

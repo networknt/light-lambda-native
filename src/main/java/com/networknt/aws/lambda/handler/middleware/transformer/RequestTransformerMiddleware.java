@@ -2,6 +2,7 @@ package com.networknt.aws.lambda.handler.middleware.transformer;
 
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.middleware.RoutedBody;
 import com.networknt.config.JsonMapper;
 import com.networknt.reqtrans.RequestTransformerConfig;
 import com.networknt.rule.RuleConstants;
@@ -44,6 +45,8 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
 
     @Override
     public Status execute(LightLambdaExchange exchange) {
+        Status encodingError = RoutedBody.checkEncoding(exchange.getRequest());
+        if (encodingError != null) return encodingError;
         var request = exchange.getRequest();
         String path = request.getPath();
         if (config.getAppliedPathPrefixes() == null || config.getAppliedPathPrefixes().stream().noneMatch(path::startsWith)) {
