@@ -1,0 +1,6 @@
+enabled: true
+headerEnabled: true
+headerEncoder: javascript-source
+headerAttributesToEncode: [X-NAME]
+bodyEnabled: false
+bodyEncoder: javascript-source
