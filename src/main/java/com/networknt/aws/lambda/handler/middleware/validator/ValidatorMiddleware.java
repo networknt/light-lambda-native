@@ -30,7 +30,7 @@ public class ValidatorMiddleware implements MiddlewareHandler {
     public ValidatorMiddleware() {
         config = ValidatorConfig.load();
         final SchemaValidator schemaValidator = new SchemaValidator(OpenApiMiddleware.helper.openApi3);
-        this.requestValidator = new RequestValidator(schemaValidator, config);
+        this.requestValidator = new MultiValueRequestValidator(schemaValidator, config);
         LOG.info("ValidatorMiddleware is constructed");
     }
 

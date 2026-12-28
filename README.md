@@ -127,3 +127,7 @@ software.amazon.awssdk.services.lambda.model.ResourceNotFoundException: Function
 ## Basic Auth credential hardening
 
 See [A20/A25 assessment and credential ownership](doc/security/basic-auth-credentials.md) for the scoped Basic Auth hardening and remaining memory/logging limits.
+
+### Routed query parameters
+
+For a name in the API Gateway multi-value query map, the HTTP router forwards the values in order. With request validation enabled, each value must pass the operation's query schema. For single-value events, the handler also stores path variables in the query map. A query parameter identical in name and value to a path variable is omitted unless the multi-value map includes it.
