@@ -35,6 +35,19 @@ python3 tests/test_native_image_script.py
 These tests stub Maven and Docker to check packaging and failure handling.
 They are not run by Maven. The source-build CI workflow runs them separately from the real native smoke.
 
+After building the native executable, run the packaged handler check with Python 3.
+
+```sh
+python3 tests/native_packaged_handlers_smoke.py
+```
+
+This uses a loopback Lambda Runtime API and loads the shaded JAR's configuration
+files from a temporary directory. It checks handler startup, a successful health
+request and rejection of an unlisted origin. For browser clients, set
+`cors.allowedOrigins` in `values.yml` before upgrading. CORS defaults to enabled
+with no allowed origins, so requests with an `Origin` header on the default chain
+receive HTTP 403 (`ERR10092`) until that origin is allowed.
+
 ### Test with Main
 
 We have provided a Main class in the src folder for testing all the middleware handlers with a sample request. You can run the Main class within your IDE with debug mode to see how each middleware handler works.
