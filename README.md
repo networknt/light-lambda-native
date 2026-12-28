@@ -201,4 +201,6 @@ Response transformation rules still run. For opaque HTTP responses they receive 
 
 The HTTP router forwards each value in `multiValueHeaders` in order. Names are case-insensitive and the single-value map supplies missing names. The router excludes transport headers and `service_id`. Header sanitization covers both maps and OpenAPI validation checks repeated values before dispatch.
 
+Send each credential header only once. The security handlers reject repeated headers, case variants and disagreements between the single and multi-value maps with HTTP 400. This includes configured API key and SWT client headers. A single identical value in each map is accepted.
+
 Routed responses include the first value in `headers` and all values in `multiValueHeaders`, including separate `Set-Cookie` fields. Use the multi-value map when reading repeated headers.

@@ -100,6 +100,42 @@ class RepeatedHeadersTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"\"schema\":{}", "\"schema\":{\"$ref\":\"#/components/schemas/Any\"}",
+            "\"content\":{\"text/plain\":{\"schema\":{\"type\":\"string\"}}}"})
+    void acceptsInheritedQueryWithoutUsableSchema(String declaration) {
+        var previous = OpenApiMiddleware.helper;
+        try {
+            var chain = new Chain();
+            chain.addChainable(new OpenApiMiddleware());
+            OpenApiMiddleware.helper = new OpenApiHelper("""
+                    {"openapi":"3.0.0","info":{"title":"queries","version":"1"},
+                     "components":{"schemas":{"Any":{}}},
+                     "paths":{"/v1/pets":{"parameters":[
+                     {"name":"filter","in":"query","required":true,%s}],
+                     "get":{"operationId":"pets","responses":{"204":{"description":"ok"}}}}}}
+                    """.formatted(declaration));
+            chain.addChainable(new ValidatorMiddleware());
+            chain.setFinalized(true);
+            for (String mode : List.of("single", "repeated", "missing")) {
+                var event = new APIGatewayProxyRequestEvent().withHttpMethod("GET").withPath("/v1/pets")
+                        .withHeaders(new HashMap<>());
+                if (mode.equals("single")) event.setQueryStringParameters(Map.of("filter", "one"));
+                if (mode.equals("repeated")) event.setMultiValueQueryStringParameters(Map.of("filter", List.of("one", "two")));
+                var exchange = new LightLambdaExchange(new LambdaContext("query"), chain);
+                exchange.setInitialRequest(event);
+                exchange.executeChain();
+                if (mode.equals("missing")) {
+                    assertTrue(exchange.getFinalizedResponse(false).getBody().contains("ERR11000"));
+                } else {
+                    assertFalse(exchange.hasFailedState(), mode);
+                }
+            }
+        } finally {
+            OpenApiMiddleware.helper = previous;
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void validatesAndEncodesBeforeDispatch(boolean routed) throws Exception {
         var previous = OpenApiMiddleware.helper;
@@ -118,9 +154,12 @@ class RepeatedHeadersTest {
             OpenApiMiddleware.helper = new OpenApiHelper("""
                     {"openapi":"3.0.0","info":{"title":"headers","version":"1"},
                      "paths":{"/v1/pets":{"parameters":[
+                     {"name":"filter","in":"query","schema":{"type":"string","pattern":"^ok$"}},
+                     {"name":"mode","in":"query","schema":{"type":"string","pattern":"^old$"}},
                      {"name":"X-Path","in":"header","required":true,"schema":{"type":"string","pattern":"^ok$"}},
                      {"name":"X-Mode","in":"header","schema":{"type":"string","pattern":"^old$"}}],
                      "get":{"operationId":"pets","parameters":[
+                     {"name":"mode","in":"query","schema":{"type":"string","pattern":"^ok$"}},
                      {"name":"x-mode","in":"header","schema":{"type":"string","pattern":"^ok$"}}],
                      "responses":{"204":{"description":"ok"}}}}}}
                     """);
@@ -139,7 +178,7 @@ class RepeatedHeadersTest {
                 }
             });
             chain.setFinalized(true);
-            for (String invalid : List.of("X-PATH", "X-Mode", "last", "none")) {
+            for (String invalid : List.of("X-PATH", "X-Mode", "last", "queryFirst", "queryLast", "none")) {
                 var single = new HashMap<>(Map.of("X-Path", "ok", "X-Mode", "ok", "X-Name", "O'Brien"));
                 if (routed) single.put(HeaderKey.SERVICE_ID, "fixture");
                 var multi = new HashMap<String, List<String>>();
@@ -147,10 +186,13 @@ class RepeatedHeadersTest {
                 multi.put("X-Mode", List.of("ok", "ok"));
                 multi.put("x-name", List.of("a'b", "O'Brien"));
                 if (invalid.equals("last")) multi.put("X-Mode", List.of("ok", "bad"));
-                else if (!invalid.equals("none")) multi.put(invalid, List.of("bad", "ok"));
+                else if (invalid.startsWith("X-")) multi.put(invalid, List.of("bad", "ok"));
                 else single.remove("X-Path");
                 var event = new APIGatewayProxyRequestEvent().withHttpMethod("GET").withPath("/v1/pets")
-                        .withHeaders(single).withMultiValueHeaders(multi);
+                        .withHeaders(single).withMultiValueHeaders(multi)
+                        .withMultiValueQueryStringParameters(Map.of("mode", List.of("ok", "ok"), "filter",
+                                List.of(invalid.equals("queryFirst") ? "bad" : "ok",
+                                        invalid.equals("queryLast") ? "bad" : "ok")));
                 var exchange = new LightLambdaExchange(new LambdaContext("dispatch"), chain);
                 exchange.setInitialRequest(event);
                 exchange.executeChain();
