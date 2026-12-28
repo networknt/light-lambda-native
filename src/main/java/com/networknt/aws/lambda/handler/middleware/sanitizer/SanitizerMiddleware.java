@@ -52,8 +52,10 @@ public class SanitizerMiddleware implements MiddlewareHandler {
             this.sanitizeHeaders(exchange);
         }
 
-        if (config.isBodyEnabled() && ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method) || "PATCH".equalsIgnoreCase(method))) {
-            Status error = RoutedBody.decodeJson(exchange.getRequest());
+        if (config.isBodyEnabled() && ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)
+                || "PATCH".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method))) {
+            boolean restoreEncoding = RoutedBody.encodedProxyDelete(exchange.getRequest());
+            Status error = RoutedBody.decodeForChecks(exchange.getRequest());
             if (error != null) return error;
             String body = exchange.getRequest().getBody();
             if (body != null && !body.isEmpty()) {
@@ -73,6 +75,12 @@ public class SanitizerMiddleware implements MiddlewareHandler {
                 } else {
                     LOG.debug("Skip sanitization as the body is not in JSON format");
                 }
+            }
+            if (restoreEncoding) {
+                var request = exchange.getRequest();
+                request.setBody(java.util.Base64.getEncoder().encodeToString(
+                        request.getBody().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                request.setIsBase64Encoded(true);
             }
         }
         LOG.trace("SanitizerMiddleware.execute ends.");
