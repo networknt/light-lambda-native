@@ -1,6 +1,7 @@
 package com.networknt.aws.lambda.handler.middleware.token;
 
 import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.middleware.RoutedBody;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.aws.lambda.utility.HeaderKey;
@@ -61,6 +62,8 @@ public class TokenMiddleware implements MiddlewareHandler {
 
     @Override
     public Status execute(LightLambdaExchange exchange) {
+        Status encodingError = RoutedBody.checkEncoding(exchange.getRequest());
+        if (encodingError != null) return encodingError;
         // This handler must be put after the prefix or dict handler so that the serviceId is
         // readily available in the header resolved by the path or the endpoint from the request.
         LOG.debug("TokenMiddleware.execute starts.");

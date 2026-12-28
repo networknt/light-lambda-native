@@ -2,6 +2,7 @@ package com.networknt.aws.lambda.handler.middleware.transformer;
 
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.middleware.RoutedBody;
 import com.networknt.config.JsonMapper;
 import com.networknt.reqtrans.RequestTransformerConfig;
 import com.networknt.rule.RuleConstants;
@@ -70,6 +71,8 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                     if (request.getBody() == null) {
                         input.remove("requestBody");
                     } else {
+                        Status encodingError = RoutedBody.checkEncoding(request);
+                        if (encodingError != null) return encodingError;
                         input.put("requestBody", ruleBody(request.getBody(), request.getIsBase64Encoded()));
                     }
                 }
