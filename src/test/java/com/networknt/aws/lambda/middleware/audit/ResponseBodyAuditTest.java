@@ -30,6 +30,47 @@ import static org.junit.jupiter.api.Assertions.*;
 class ResponseBodyAuditTest {
     @ParameterizedTest
     @ValueSource(strings = {"application/json", "text/plain"})
+    void maskedAuditOmitsBase64Requests(String type) {
+        var config = Config.getInstance();
+        var previous = config.getJsonMapConfig("audit");
+        Logger logger = (Logger) LoggerFactory.getLogger(Constants.AUDIT_LOGGER);
+        var level = logger.getLevel();
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            logger.setLevel(Level.INFO);
+            config.clearConfigCache("audit");
+            config.putInConfigCache("audit", Map.of("enabled", true, "mask", true, "statusCode", true,
+                    "headers", List.of(), "audit", List.of("requestBody"), "requestBodyMaxSize", 100));
+            var chain = new Chain();
+            chain.addChainable(new AuditMiddleware());
+            chain.setFinalized(true);
+            var exchange = new LightLambdaExchange(new LambdaContext("audit"), chain);
+            var request = new APIGatewayProxyRequestEvent().withPath("/test").withHttpMethod("POST")
+                    .withHeaders(Map.of("Content-Type", type)).withIsBase64Encoded(true).withBody("e30=");
+            exchange.setInitialRequest(request);
+            var response = new APIGatewayProxyResponseEvent().withStatusCode(200).withBody("ok");
+            exchange.setDirectResponse(response);
+            exchange.executeChain();
+            assertSame(response, exchange.getFinalizedResponse(false));
+            assertEquals("e30=", request.getBody());
+            assertTrue(request.getIsBase64Encoded());
+            assertEquals(1, events.list.size());
+            var log = events.list.get(0).getFormattedMessage();
+            assertFalse(log.contains(request.getBody()));
+            assertFalse(JsonMapper.string2Map(log).containsKey("requestBody"));
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+            logger.setLevel(level);
+            config.clearConfigCache("audit");
+            if (previous != null) config.putInConfigCache("audit", previous);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json", "text/plain"})
     void maskedAuditOmitsBase64FromRouter(String type) throws Exception {
         var config = Config.getInstance();
         var previous = config.getJsonMapConfig("audit");
