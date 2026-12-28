@@ -35,3 +35,11 @@ The sample `values.yml` enables the sanitizer. Routed requests now pass through 
 ## Request content encoding
 
 Send routed JSON uncompressed. If a JSON request still carries a non-identity `Content-Encoding` when it reaches Lambda, the request stops with HTTP 415 (`ERR_UNSUPPORTED_CONTENT_ENCODING`) before token acquisition or forwarding. This applies to `application/json`, `+json` subtypes and the default when Content-Type is absent. API Gateway Base64 transport remains supported. The router does not decompress binary bodies. See [#265](https://github.com/networknt/light-lambda-native/issues/265).
+
+### DELETE payloads
+
+A DELETE with a body now sends that payload to the HTTP service. The router decodes Base64 transport bytes, including binary payloads. An optional body can still be omitted. With validation enabled, omitting a required body returns HTTP 400 before dispatch.
+
+Body sanitization now includes DELETE JSON objects and arrays. The same field selection and escaping settings apply as for POST.
+
+For POST, PUT, PATCH and DELETE, the proxy sanitizer and validator read Base64 JSON as UTF-8 and preserve Base64 transport for the function. Send uncompressed JSON. Unsupported content encodings on Base64 JSON return HTTP 415 when these checks run. Set an explicit non-JSON `Content-Type` such as `application/octet-stream` for binary bodies, including DELETE. A missing type defaults to JSON.

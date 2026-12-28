@@ -43,6 +43,7 @@ public class LoggerHandlerTest {
             APIGatewayProxyRequestEvent requestEvent = TestUtils.createTestRequestEvent();
             requestEvent.setPath("/adm/logger");
             requestEvent.setHttpMethod("POST");
+            requestEvent.setIsBase64Encoded(false);
             requestEvent.setBody(originalLevels.keySet().stream()
                     .map(logger -> """
                             {"name":"%s","level":"INFO"}""".formatted(logger.getName()))
