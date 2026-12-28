@@ -16,6 +16,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PackagedHandlersTest {
     @Test
+    void cacheInspectionRequiresAnExplicitRoute() {
+        var config = HandlerConfig.load();
+        assertFalse(config.getDefaultHandlers().contains("cache"));
+        config.getChains().forEach((name, handlers) -> assertFalse(handlers.contains("cache"), name));
+        config.getPaths().forEach(path -> assertFalse(path.getExec().contains("cache"), path.getPath()));
+    }
+
+    @Test
     void everyChainAndPathReferenceHasAPackagedHandler() throws Exception {
         // Test resources shadow values.yml on the test classpath. Read the production output directly.
         var classes = Path.of(Handler.class.getProtectionDomain().getCodeSource().getLocation().toURI());
