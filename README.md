@@ -196,3 +196,11 @@ The router returns uncompressed, valid UTF-8 as text even if Content-Type is mis
 For REST API Lambda proxy integrations, [configure binary media types in API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/lambda-proxy-binary-media.html). Include compressed responses even when the underlying type is JSON. Check the first media type in the client's Accept header. Test browsers and review payload limits because Base64 increases the size of the Lambda response.
 
 Response transformation rules still run. For opaque HTTP responses they receive `responseBodyBase64` instead of `responseBody`. Each matching rule must either reject the response or explicitly return `acceptOpaqueResponse: true` after applying its policy. Header-only rules can opt in. A missing opt-in or a text replacement fails with `ERR14004`. A single-action rule whose conditions evaluate to false runs no action, so it cannot opt in and the response fails. If the policy permits opaque content in that case, add a second action for the false branch that explicitly accepts it. Otherwise configure the upstream service to return uncompressed UTF-8 on that route. See [#265](https://github.com/networknt/light-lambda-native/issues/265).
+
+### Repeated HTTP headers
+
+The HTTP router forwards each value in `multiValueHeaders` in order. Names are case-insensitive and the single-value map supplies missing names. The router excludes transport headers and `service_id`. Header sanitization covers both maps and OpenAPI validation checks repeated values before dispatch.
+
+Send each credential header only once. The security handlers reject repeated headers, case variants and disagreements between the single and multi-value maps with HTTP 400. This includes configured API key and SWT client headers. A single identical value in each map is accepted.
+
+Routed responses include the first value in `headers` and all values in `multiValueHeaders`, including separate `Set-Cookie` fields. Use the multi-value map when reading repeated headers.

@@ -3,6 +3,7 @@ package com.networknt.aws.lambda.handler.middleware.router;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.middleware.RoutedBody;
+import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.aws.lambda.handler.Handler;
 import com.networknt.aws.lambda.handler.LambdaHandler;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
@@ -182,8 +183,9 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
             "transfer-encoding", "upgrade", "proxy-connection");
 
     private static void copyRequestHeaders(APIGatewayProxyRequestEvent request, HttpRequest.Builder builder) {
-        request.getHeaders().forEach((name, value) -> {
-            if (!TRANSPORT_HEADERS.contains(name.toLowerCase(Locale.ROOT))) builder.header(name, value);
+        HeaderMaps.requestValues(request).forEach((name, values) -> {
+            if (SERVICE_ID.equalsIgnoreCase(name) || TRANSPORT_HEADERS.contains(name.toLowerCase(Locale.ROOT))) return;
+            for (String value : values) builder.header(name, value);
         });
     }
 

@@ -3,12 +3,14 @@ package com.networknt.aws.lambda.handler.middleware.header;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** Apply API Gateway header changes without disturbing unrelated repeated values. */
 public final class HeaderMaps {
@@ -22,6 +24,25 @@ public final class HeaderMaps {
 
     public Map<String, String> single() { return single; }
     public Map<String, List<String>> multi() { return multi; }
+
+    /** Both routing and validation must use the same values, even for mixed-case names. */
+    public static Map<String, List<String>> requestValues(APIGatewayProxyRequestEvent request) {
+        var result = new TreeMap<String, List<String>>(String.CASE_INSENSITIVE_ORDER);
+        if (request.getMultiValueHeaders() != null) {
+            request.getMultiValueHeaders().forEach((name, values) -> {
+                var group = result.computeIfAbsent(name, ignored -> new ArrayList<>());
+                if (values != null) {
+                    for (String value : values) if (value != null) group.add(value);
+                }
+            });
+        }
+        if (request.getHeaders() != null) {
+            request.getHeaders().forEach((name, value) -> {
+                if (value != null) result.putIfAbsent(name, List.of(value));
+            });
+        }
+        return result;
+    }
 
     public static void set(APIGatewayProxyRequestEvent event, String name, String value) {
         var headers = write(event.getHeaders(), event.getMultiValueHeaders(), name, value);

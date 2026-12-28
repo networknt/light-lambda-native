@@ -15,6 +15,10 @@ Send routed JSON without compression. Unsupported Content-Encoding now returns H
 - Request and response validation rules can return a raw `errorMessage` with an integer `statusCode` from 400 through 599 and an optional `contentType`. A serialized error `Status` takes precedence when its HTTP status is also 400–599. Its original JSON is preserved unless a custom `StatusSerializer` is configured. If neither format supplies a valid error, the chain stops with HTTP 500 (`ERR14004`).
 - Direct request replies now honor `contentType`. Both direct replies and raw errors default to `application/json`.
 
+### Repeated headers ([#272](https://github.com/networknt/light-lambda-native/issues/272), [#277](https://github.com/networknt/light-lambda-native/issues/277))
+
+The router forwards repeated request headers in order and returns multi-value response headers, including separate cookies. Header sanitization now covers both maps. Send each credential header once. Repeated or inconsistent security headers return HTTP 400. OpenAPI checks include inherited query parameters and repeated values.
+
 ### API Gateway headers and query parameters ([#215](https://github.com/networknt/light-lambda-native/issues/215))
 
 - Request and response rules, transformers, CORS, correlation IDs and client tokens now keep header writes consistent across both maps. An update replaces all case variants with one spelling and value. A null update removes the header. Absent multi-value header maps stay unset. Missing request or response sections in `header.yml` no longer prevent path rules from running.
