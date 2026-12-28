@@ -23,6 +23,17 @@ public class SanitizerMiddlewareTest {
     LightLambdaExchange exchange;
 
     @Test
+    void sanitizesMixedArraysWithoutChangingScalarTypes() {
+        var request = new APIGatewayProxyRequestEvent().withHttpMethod("POST").withPath("/items")
+                .withBody("[\"O'Brien\",42,true,null,[\"a'b\"],{\"name\":\"c'd\"}]");
+        var exchange = new LightLambdaExchange(new LambdaContext("mixed"), null);
+        exchange.setInitialRequest(request);
+        var status = new SanitizerMiddleware("sanitizer_test").execute(exchange);
+        Assertions.assertEquals(200, status.getStatusCode());
+        Assertions.assertEquals("[\"O\\\\'Brien\",42,true,null,[\"a\\\\'b\"],{\"name\":\"c\\\\'d\"}]", request.getBody());
+    }
+
+    @Test
     public void testConstructor() {
         SanitizerMiddleware middleware = new SanitizerMiddleware();
         Assertions.assertNotNull(middleware);

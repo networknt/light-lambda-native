@@ -122,6 +122,7 @@ software.amazon.awssdk.services.lambda.model.ResourceNotFoundException: Function
 
 ### [AuditMiddleware](doc/audit.md)
 ### [LambdaProxyMiddleware](doc/proxy.md)
+### [LambdaRouterMiddleware and routed request checks](doc/routing.md)
 
 ## Jackson 3 migration
 

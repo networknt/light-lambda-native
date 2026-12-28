@@ -1,0 +1,4 @@
+enabled: true
+pathPrefixAuths:
+  - prefix: /v1
+    apikey: true
