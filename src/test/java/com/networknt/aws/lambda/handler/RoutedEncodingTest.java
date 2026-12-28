@@ -9,6 +9,7 @@ import com.networknt.aws.lambda.handler.middleware.router.LambdaRouterMiddleware
 import com.networknt.aws.lambda.handler.middleware.sanitizer.SanitizerMiddleware;
 import com.networknt.aws.lambda.handler.middleware.specification.OpenApiMiddleware;
 import com.networknt.aws.lambda.handler.middleware.token.TokenMiddleware;
+import com.networknt.aws.lambda.handler.middleware.transformer.RequestTransformerMiddleware;
 import com.networknt.aws.lambda.handler.middleware.validator.ValidatorMiddleware;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.client.oauth.Jwt;
@@ -57,6 +58,17 @@ class RoutedEncodingTest {
         var response = exchange.getFinalizedResponse(false);
         assertEquals(415, response.getStatusCode(), response.getBody());
         assertTrue(response.getBody().contains("UNSUPPORTED_CONTENT_ENCODING"));
+    }
+
+    @Test
+    void onlyCheckBeforeRulesThatReadTheBody() {
+        var transformer = new RequestTransformerMiddleware("reqtrans_test");
+        var exchange = new LightLambdaExchange(new LambdaContext("encoding"), null);
+        var event = request("gzip").withHttpMethod("PATCH").withPath("/v1/pets/unmatched");
+        exchange.setInitialRequest(event);
+        assertEquals(200, transformer.execute(exchange).getStatusCode());
+        event.setPath("/v1/pets/sequence");
+        assertEquals(415, transformer.execute(exchange).getStatusCode());
     }
 
     @Test

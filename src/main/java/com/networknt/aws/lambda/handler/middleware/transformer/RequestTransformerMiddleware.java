@@ -45,8 +45,6 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
 
     @Override
     public Status execute(LightLambdaExchange exchange) {
-        Status encodingError = RoutedBody.checkEncoding(exchange.getRequest());
-        if (encodingError != null) return encodingError;
         var request = exchange.getRequest();
         String path = request.getPath();
         if (config.getAppliedPathPrefixes() == null || config.getAppliedPathPrefixes().stream().noneMatch(path::startsWith)) {
@@ -73,6 +71,8 @@ public class RequestTransformerMiddleware extends AbstractTransformerMiddleware 
                     if (request.getBody() == null) {
                         input.remove("requestBody");
                     } else {
+                        Status encodingError = RoutedBody.checkEncoding(request);
+                        if (encodingError != null) return encodingError;
                         input.put("requestBody", ruleBody(request.getBody(), request.getIsBase64Encoded()));
                     }
                 }
