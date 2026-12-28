@@ -56,6 +56,14 @@ public class ValidatorMiddleware implements MiddlewareHandler {
         }
         Status error = RoutedBody.decodeJson(exchange.getRequest());
         if (error != null) return error;
+        // The dependency skips validation entirely for null bodies.
+        if (!config.isSkipBodyValidation() && (exchange.getRequest().getBody() == null
+                || exchange.getRequest().getBody().isEmpty())) {
+            var body = openApiOperation.getOperation().getRequestBody();
+            if (body != null && Boolean.TRUE.equals(body.getRequired())) {
+                return new Status("ERR11014", openApiOperation.getMethod(), openApiOperation.getPathString().original());
+            }
+        }
         Status status = requestValidator.validateRequest(requestPath, exchange.getRequest(), openApiOperation);
         if(status != null) {
             if (LOG.isDebugEnabled()) LOG.debug("ValidatorHandler.handleRequest ends with an error.");
