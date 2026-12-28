@@ -7,7 +7,6 @@ import com.networknt.aws.lambda.exception.LambdaExchangeStateException;
 import com.networknt.aws.lambda.handler.chain.ChainExecutor;
 import com.networknt.aws.lambda.handler.chain.Chain;
 import com.networknt.aws.lambda.handler.middleware.ExceptionUtil;
-import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.aws.lambda.listener.LambdaExchangeFailureListener;
 import com.networknt.aws.lambda.listener.LambdaRequestCompleteListener;
 import com.networknt.aws.lambda.listener.LambdaResponseCompleteListener;
@@ -142,41 +141,8 @@ public final class LightLambdaExchange {
         if (request.getHeaders() == null) {
             request.setHeaders(new HashMap<>());
         }
-        stripCallerConnectionOptions(request);
         this.request = request;
         this.state |= FLAG_REQUEST_SET;
-    }
-
-    // Consume connection options exactly once, before middleware supplies trusted headers.
-    private static void stripCallerConnectionOptions(APIGatewayProxyRequestEvent request) {
-        var single = request.getHeaders();
-        var multi = request.getMultiValueHeaders();
-        if (single.keySet().stream().noneMatch("Connection"::equalsIgnoreCase)
-                && (multi == null || multi.keySet().stream().noneMatch("Connection"::equalsIgnoreCase))) return;
-
-        var names = new HashSet<String>();
-        names.add("Connection");
-        single.forEach((name, value) -> {
-            if ("Connection".equalsIgnoreCase(name)) collectOptions(names, value);
-        });
-        if (multi != null) {
-            multi.forEach((name, values) -> {
-                if ("Connection".equalsIgnoreCase(name) && values != null) {
-                    values.forEach(value -> collectOptions(names, value));
-                }
-            });
-        }
-        var headers = HeaderMaps.copyOf(single, multi);
-        headers.remove(names);
-        request.setHeaders(headers.single());
-        request.setMultiValueHeaders(headers.multi());
-    }
-
-    private static void collectOptions(Set<String> names, String value) {
-        if (value == null) return;
-        for (String option : value.split(",")) {
-            if (!option.isBlank()) names.add(option.trim());
-        }
     }
 
     /**
