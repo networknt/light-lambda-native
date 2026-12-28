@@ -34,6 +34,7 @@ public class AuditMiddleware implements MiddlewareHandler {
     static final String MASK_KEY = "audit";
     static final String REQUEST_BODY_KEY = "requestBody";
     static final String RESPONSE_BODY_KEY = "responseBody";
+    private static final String BASE64_BODY_OMITTED = "[base64 body omitted]";
     static final String QUERY_PARAMETERS_KEY = "queryParameters";
     static final String PATH_PARAMETERS_KEY = "pathParameters";
     static final String REQUEST_COOKIES_KEY = "requestCookies";
@@ -180,9 +181,13 @@ public class AuditMiddleware implements MiddlewareHandler {
 
     // Audit request body automatically if body handler enabled
     private void auditRequestBody(LightLambdaExchange exchange, Map<String, Object> auditMap) {
-        String requestBodyString = exchange.getRequest().getBody();
-        // Mask requestBody json string if mask enabled
+        var request = exchange.getRequest();
+        String requestBodyString = request.getBody();
         if (requestBodyString != null && !requestBodyString.isEmpty()) {
+            if (Boolean.TRUE.equals(request.getIsBase64Encoded())) {
+                auditMap.put(REQUEST_BODY_KEY, BASE64_BODY_OMITTED);
+                return;
+            }
             Optional<String> optionalContentType = MapUtil.getValueIgnoreCase(exchange.getRequest().getHeaders(), HeaderKey.CONTENT_TYPE);
             if(optionalContentType.isPresent()) {
                 String contentType = optionalContentType.get();
@@ -204,11 +209,12 @@ public class AuditMiddleware implements MiddlewareHandler {
     // Audit response body
     private void auditResponseBody(LightLambdaExchange exchange, Map<String, Object> auditMap) {
         var response = exchange.getFinalizedResponse(true);
-        // Content-Type describes the original entity, not its Base64 transport representation.
-        if (Boolean.TRUE.equals(response.getIsBase64Encoded())) return;
         String responseBodyString = response.getBody();
-        // mask the response body json string if mask is enabled.
-        if(responseBodyString != null && !responseBodyString.isEmpty()) {
+        if (responseBodyString != null && !responseBodyString.isEmpty()) {
+            if (Boolean.TRUE.equals(response.getIsBase64Encoded())) {
+                auditMap.put(RESPONSE_BODY_KEY, BASE64_BODY_OMITTED);
+                return;
+            }
             Optional<String> optionalContentType = Optional.ofNullable(response.getHeaders())
                     .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.CONTENT_TYPE));
             if(optionalContentType.isPresent()) {

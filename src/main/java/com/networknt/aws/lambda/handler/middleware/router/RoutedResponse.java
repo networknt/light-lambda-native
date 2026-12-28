@@ -50,7 +50,7 @@ public final class RoutedResponse {
     private static boolean isText(HttpHeaders headers) {
         for (String field : headers.allValues("Content-Encoding")) {
             for (String coding : field.split(",")) {
-                if (!coding.trim().equalsIgnoreCase("identity")) return false;
+                if (!coding.isBlank() && !coding.trim().equalsIgnoreCase("identity")) return false;
             }
         }
         // Media types can be missing or unfamiliar. Strict UTF-8 decoding in convert()
