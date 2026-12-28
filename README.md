@@ -144,3 +144,11 @@ See [A20/A25 assessment and credential ownership](doc/security/basic-auth-creden
 ### Routed query parameters
 
 For a name in the API Gateway multi-value query map, the HTTP router forwards the values in order. With request validation enabled, each value must pass the operation's query schema. For single-value events, the handler also stores path variables in the query map. A query parameter identical in name and value to a path variable is omitted unless the multi-value map includes it.
+
+### Routed HTTP response bodies
+
+The router returns uncompressed, valid UTF-8 as text even if Content-Type is missing or unfamiliar. Compressed bytes and invalid UTF-8 use Base64 with `isBase64Encoded: true`. Empty responses remain empty. The router drops transport headers including Content-Length. Audit logging omits Base64 response bodies.
+
+For REST API Lambda proxy integrations, [configure binary media types in API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/lambda-proxy-binary-media.html). Include compressed responses even when the underlying type is JSON. Check the first media type in the client's Accept header. Test browsers and review payload limits because Base64 increases the size of the Lambda response.
+
+Response transformation rules still run. For opaque HTTP responses they receive `responseBodyBase64` instead of `responseBody`. Each matching rule must either reject the response or explicitly return `acceptOpaqueResponse: true` after applying its policy. Header-only rules can opt in. A missing opt-in or a text replacement fails with `ERR14004`. If a rule requires plain text, configure the upstream service to return uncompressed UTF-8 on that route. See [#265](https://github.com/networknt/light-lambda-native/issues/265).

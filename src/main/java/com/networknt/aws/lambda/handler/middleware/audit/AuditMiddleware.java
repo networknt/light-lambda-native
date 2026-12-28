@@ -204,6 +204,8 @@ public class AuditMiddleware implements MiddlewareHandler {
     // Audit response body
     private void auditResponseBody(LightLambdaExchange exchange, Map<String, Object> auditMap) {
         var response = exchange.getFinalizedResponse(true);
+        // Content-Type describes the original entity, not its Base64 transport representation.
+        if (Boolean.TRUE.equals(response.getIsBase64Encoded())) return;
         String responseBodyString = response.getBody();
         // mask the response body json string if mask is enabled.
         if(responseBodyString != null && !responseBodyString.isEmpty()) {

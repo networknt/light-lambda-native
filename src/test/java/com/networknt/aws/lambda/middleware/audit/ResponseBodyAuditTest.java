@@ -10,7 +10,12 @@ import com.networknt.aws.lambda.LambdaContext;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.chain.Chain;
 import com.networknt.aws.lambda.handler.middleware.audit.AuditMiddleware;
+import com.networknt.aws.lambda.handler.middleware.router.LambdaRouterMiddleware;
+import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.config.Config;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.util.HashMap;
 import com.networknt.config.JsonMapper;
 import com.networknt.utility.Constants;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,6 +28,61 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResponseBodyAuditTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json", "text/plain"})
+    void maskedAuditOmitsBase64FromRouter(String type) throws Exception {
+        var config = Config.getInstance();
+        var previous = config.getJsonMapConfig("audit");
+        Logger logger = (Logger) LoggerFactory.getLogger(Constants.AUDIT_LOGGER);
+        var level = logger.getLevel();
+        var events = new ListAppender<ILoggingEvent>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", http -> {
+            try (http) {
+                http.getResponseHeaders().set("Content-Type", type);
+                http.getResponseHeaders().set("Content-Encoding", "gzip");
+                http.sendResponseHeaders(200, 3);
+                http.getResponseBody().write(new byte[]{1, 2, 3});
+            }
+        });
+        server.start();
+        events.start();
+        logger.addAppender(events);
+        try {
+            logger.setLevel(Level.INFO);
+            config.clearConfigCache("audit");
+            config.putInConfigCache("audit", Map.of("enabled", true, "mask", true, "statusCode", true,
+                    "headers", List.of(), "audit", List.of("responseBody"), "responseBodyMaxSize", 100));
+            var chain = new Chain();
+            chain.addChainable(new AuditMiddleware());
+            chain.addChainable(new LambdaRouterMiddleware() {
+                @Override
+                protected String resolveHost(String id) {
+                    return "http://127.0.0.1:" + server.getAddress().getPort();
+                }
+            });
+            chain.setFinalized(true);
+            var exchange = new LightLambdaExchange(new LambdaContext("audit"), chain);
+            exchange.setInitialRequest(new APIGatewayProxyRequestEvent().withPath("/test").withHttpMethod("GET")
+                    .withHeaders(new HashMap<>(Map.of(HeaderKey.SERVICE_ID, "fixture"))));
+            exchange.executeChain();
+            var response = exchange.getFinalizedResponse(false);
+            assertTrue(response.getIsBase64Encoded());
+            assertEquals("AQID", response.getBody());
+            assertEquals(1, events.list.size());
+            var log = events.list.get(0).getFormattedMessage();
+            assertFalse(log.contains(response.getBody()));
+            assertFalse(JsonMapper.string2Map(log).containsKey("responseBody"));
+        } finally {
+            server.stop(0);
+            logger.detachAppender(events);
+            events.stop();
+            logger.setLevel(level);
+            config.clearConfigCache("audit");
+            if (previous != null) config.putInConfigCache("audit", previous);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void completionLogsBodyWithoutConsumingResponse(boolean headers) {

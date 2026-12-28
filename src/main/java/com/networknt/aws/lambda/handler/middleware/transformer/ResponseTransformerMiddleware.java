@@ -3,6 +3,7 @@ package com.networknt.aws.lambda.handler.middleware.transformer;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.middleware.ExceptionUtil;
+import com.networknt.aws.lambda.handler.middleware.router.RoutedResponse;
 import com.networknt.restrans.ResponseTransformerConfig;
 import com.networknt.rule.RuleConstants;
 import com.networknt.rule.RuleExecutor;
@@ -66,6 +67,7 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
             return failResponse(exchange, new Status("ERR11406", RuleExecutor.class.getName()));
         }
         var response = exchange.getResponse();
+        boolean opaque = RoutedResponse.hasOpaqueBody(exchange);
         String method = request.getHttpMethod();
         Map<String, Object> input = new HashMap<>();
         input.put(REQUEST_HEADERS, request.getHeaders());
@@ -82,7 +84,9 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
                     input.put(REQUEST_BODY, ruleBody(request.getBody(), request.getIsBase64Encoded()));
                 }
                 input.put(RESPONSE_HEADERS, response.getHeaders());
-                if (response.getBody() != null) {
+                if (opaque) {
+                    input.put("responseBodyBase64", response.getBody());
+                } else if (response.getBody() != null) {
                     input.put(RESPONSE_BODY, ruleBody(response.getBody(), response.getIsBase64Encoded()));
                 } else {
                     input.remove(RESPONSE_BODY);
@@ -90,6 +94,12 @@ public class ResponseTransformerMiddleware extends AbstractTransformerMiddleware
                 Map<String, Object> result = executor.getRuleEngine().executeRule(ruleId, input);
                 if (result.containsKey("validationError")) {
                     return rejectValidation(exchange, result);
+                }
+                // A text-only rule can silently do nothing when responseBody is absent.
+                // Require explicit consent from every matching rule, even a no-op.
+                if (opaque && (!Boolean.TRUE.equals(result.get("acceptOpaqueResponse"))
+                        || result.get(RESPONSE_BODY) != null)) {
+                    return failResponse(exchange, new Status("ERR14004"));
                 }
                 if (!(Boolean) result.get(RuleConstants.RESULT)) {
                     continue;

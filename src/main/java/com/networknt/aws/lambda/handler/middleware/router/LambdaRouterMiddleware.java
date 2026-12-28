@@ -1,7 +1,6 @@
 package com.networknt.aws.lambda.handler.middleware.router;
 
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
-import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.handler.Handler;
 import com.networknt.aws.lambda.handler.LambdaHandler;
@@ -109,13 +108,8 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                                 HttpMethod.valueOf(requestEvent.getHttpMethod()));
                         copyRequestHeaders(requestEvent, builder);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
-                        HttpResponse<String> response = (HttpResponse<String>) request.send(builder,
-                                HttpResponse.BodyHandlers.ofString());
-                        APIGatewayProxyResponseEvent res = new APIGatewayProxyResponseEvent()
-                                .withStatusCode(response.statusCode())
-                                .withHeaders(convertJdkHeaderToMap(response.headers().map()))
-                                .withIsBase64Encoded(false)
-                                .withBody(response.body());
+                        var response = request.send(builder, HttpResponse.BodyHandlers.ofByteArray());
+                        var res = RoutedResponse.convert(exchange, response);
                         if (config.isMetricsInjection()) {
                             if (metricsMiddleware == null)
                                 lookupMetricsMiddleware();
@@ -150,13 +144,8 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                         }
                         copyRequestHeaders(requestEvent, builder);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
-                        HttpResponse<String> response = (HttpResponse<String>) request.send(builder,
-                                HttpResponse.BodyHandlers.ofString());
-                        APIGatewayProxyResponseEvent res = new APIGatewayProxyResponseEvent()
-                                .withStatusCode(response.statusCode())
-                                .withHeaders(convertJdkHeaderToMap(response.headers().map()))
-                                .withIsBase64Encoded(false)
-                                .withBody(response.body());
+                        var response = request.send(builder, HttpResponse.BodyHandlers.ofByteArray());
+                        var res = RoutedResponse.convert(exchange, response);
                         if (config.isMetricsInjection()) {
                             if (metricsMiddleware == null)
                                 lookupMetricsMiddleware();
@@ -214,16 +203,6 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
 
     protected String resolveHost(String serviceId) {
         return cluster.serviceToUrl(protocol, serviceId, null, null);
-    }
-
-    private Map<String, String> convertJdkHeaderToMap(final Map<String, List<String>> headers) {
-        Map<String, String> map = new HashMap<>();
-        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
-            String headerName = entry.getKey();
-            String headerValue = entry.getValue().isEmpty() ? null : entry.getValue().get(0);
-            map.put(headerName, headerValue);
-        }
-        return map;
     }
 
     /**
