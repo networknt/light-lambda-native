@@ -191,7 +191,7 @@ For a name in the API Gateway multi-value query map, the HTTP router forwards th
 
 ### Routed HTTP response bodies
 
-The router returns uncompressed, valid UTF-8 as text even if Content-Type is missing or unfamiliar. Compressed bytes and invalid UTF-8 use Base64 with `isBase64Encoded: true`. Empty responses remain empty. The router drops transport headers including Content-Length. Audit logging omits request and response bodies while they are marked Base64.
+The router returns uncompressed, valid UTF-8 as text even if Content-Type is missing or unfamiliar. Compressed bytes and invalid UTF-8 use Base64 with `isBase64Encoded: true`. Empty responses remain empty. The router drops transport headers including Content-Length. When body auditing is enabled, nonempty Base64 request and response bodies appear as `[base64 body omitted]`. Empty or missing bodies have no audit field.
 
 For REST API Lambda proxy integrations, [configure binary media types in API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/lambda-proxy-binary-media.html). Include compressed responses even when the underlying type is JSON. Check the first media type in the client's Accept header. Test browsers and review payload limits because Base64 increases the size of the Lambda response.
 
