@@ -103,38 +103,15 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                 String destination = RoutedQuery.appendTo(host + targetPath, requestEvent);
                 // call the downstream service based on the request methods.
                 long startTime = System.nanoTime();
-                if ("get".equalsIgnoreCase(method) || "delete".equalsIgnoreCase(method)) {
+                if (Set.of("get", "delete", "post", "put", "patch").contains(method)) {
                     HttpClientRequest request = new HttpClientRequest();
                     try {
-                        HttpRequest.Builder builder = request.initBuilder(destination,
-                                HttpMethod.valueOf(requestEvent.getHttpMethod()));
-                        copyRequestHeaders(requestEvent, builder);
-                        builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
-                        var response = request.send(builder, HttpResponse.BodyHandlers.ofByteArray());
-                        var res = RoutedResponse.convert(exchange, response);
-                        if (config.isMetricsInjection()) {
-                            if (metricsMiddleware == null)
-                                lookupMetricsMiddleware();
-                            if (metricsMiddleware != null) {
-                                LOG.trace("Inject metrics for {}", config.getMetricsName());
-                                metricsMiddleware.injectMetrics(exchange, startTime, config.getMetricsName(), null);
-                            }
-                        }
-                        LOG.trace("Response status: {} -- Body length: {}", res.getStatusCode(),
-                                res.getBody() == null ? 0 : res.getBody().length());
-                        exchange.setDirectResponse(res);
-                    } catch (Exception e) {
-                        LOG.error("Routing to service {} failed: {}", serviceId, e.getClass().getSimpleName());
-                        return new Status(FAILED_TO_INVOKE_SERVICE, host + targetPath);
-                    }
-                } else if ("post".equalsIgnoreCase(method) || "put".equalsIgnoreCase(method)
-                        || "patch".equalsIgnoreCase(method)) {
-                    HttpClientRequest request = new HttpClientRequest();
-                    try {
-                        // HttpClientRequest returns a null publisher for Optional.empty().
-                        String body = requestEvent.getBody();
-                        HttpRequest.Builder builder = request.initBuilder(destination,
-                                HttpMethod.valueOf(requestEvent.getHttpMethod()), Optional.of(body == null ? "" : body));
+                        String body = "get".equals(method) ? null : requestEvent.getBody();
+                        HttpMethod verb = HttpMethod.valueOf(requestEvent.getHttpMethod());
+                        // The client helper ignores DELETE bodies and requires a publisher for writes.
+                        HttpRequest.Builder builder = verb == HttpMethod.GET || verb == HttpMethod.DELETE
+                                ? request.initBuilder(destination, verb)
+                                : request.initBuilder(destination, verb, Optional.of(body == null ? "" : body));
                         if (body != null && Boolean.TRUE.equals(requestEvent.getIsBase64Encoded())) {
                             byte[] bytes;
                             try {
@@ -143,6 +120,8 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                                 return new Status("ERR10015", "base64");
                             }
                             builder.method(requestEvent.getHttpMethod(), HttpRequest.BodyPublishers.ofByteArray(bytes));
+                        } else if (verb == HttpMethod.DELETE && body != null) {
+                            builder.method("DELETE", HttpRequest.BodyPublishers.ofString(body));
                         }
                         copyRequestHeaders(requestEvent, builder);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));

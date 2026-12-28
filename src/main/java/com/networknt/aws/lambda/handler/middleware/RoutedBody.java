@@ -19,6 +19,11 @@ public final class RoutedBody {
                 || MapUtil.getValueIgnoreCase(request.getHeaders(), HeaderKey.SERVICE_ID).isEmpty()) {
             return false;
         }
+        return isJson(request);
+    }
+
+    private static boolean isJson(APIGatewayProxyRequestEvent request) {
+        if (request.getHeaders() == null) return true;
         String type = MapUtil.getValueIgnoreCase(request.getHeaders(), HeaderKey.CONTENT_TYPE)
                 .orElse("application/json").split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
         return type.equals("application/json") || type.endsWith("+json");
@@ -52,6 +57,20 @@ public final class RoutedBody {
         Status error = checkEncoding(request);
         if (error != null) return error;
         if (!Boolean.TRUE.equals(request.getIsBase64Encoded()) || !isRoutedJson(request)) return null;
+        return decode(request);
+    }
+
+    /** DELETE proxy events retain their transport encoding outside sanitizer and validator checks. */
+    public static boolean encodedProxyDelete(APIGatewayProxyRequestEvent request) {
+        return "DELETE".equalsIgnoreCase(request.getHttpMethod()) && request.getBody() != null
+                && Boolean.TRUE.equals(request.getIsBase64Encoded()) && !isRoutedJson(request) && isJson(request);
+    }
+
+    public static Status decodeForChecks(APIGatewayProxyRequestEvent request) {
+        return encodedProxyDelete(request) ? decode(request) : decodeJson(request);
+    }
+
+    private static Status decode(APIGatewayProxyRequestEvent request) {
         try {
             byte[] bytes = Base64.getDecoder().decode(request.getBody());
             request.setBody(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
