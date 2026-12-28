@@ -3,6 +3,7 @@ package com.networknt.aws.lambda.handler.middleware.router;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
 import com.networknt.aws.lambda.LightLambdaExchange;
+import com.networknt.aws.lambda.handler.middleware.RoutedBody;
 import com.networknt.aws.lambda.handler.Handler;
 import com.networknt.aws.lambda.handler.LambdaHandler;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
@@ -60,6 +61,8 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
 
     @Override
     public Status execute(LightLambdaExchange exchange) {
+        Status encodingError = RoutedBody.checkEncoding(exchange.getRequest());
+        if (encodingError != null) return encodingError;
         LOG.trace("LambdaRouterMiddleware.execute starts.");
 
         // check if the Function-Name is in the header. If it is, we will continue.
