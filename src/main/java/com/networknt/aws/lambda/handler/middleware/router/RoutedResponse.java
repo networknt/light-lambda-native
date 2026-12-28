@@ -53,19 +53,9 @@ public final class RoutedResponse {
                 if (!coding.trim().equalsIgnoreCase("identity")) return false;
             }
         }
-        String[] parts = headers.firstValue("Content-Type").orElse("").split(";");
-        if (parts.length == 0) return false;
-        // A Lambda text body is UTF-8. Use Base64 for other charsets to keep the declared encoding.
-        for (int i = 1; i < parts.length; i++) {
-            String[] parameter = parts[i].split("=", 2);
-            if (parameter.length == 2 && parameter[0].trim().equalsIgnoreCase("charset")) {
-                String charset = parameter[1].trim().replace("\"", "");
-                if (!charset.equalsIgnoreCase("utf-8") && !charset.equalsIgnoreCase("utf8")) return false;
-            }
-        }
-        String type = parts[0].trim().toLowerCase(Locale.ROOT);
-        return type.startsWith("text/") || type.equals("application/json") || type.endsWith("+json")
-                || type.equals("application/xml") || type.endsWith("+xml") || type.equals("application/javascript");
+        // Media types can be missing or unfamiliar. Strict UTF-8 decoding in convert()
+        // determines whether the bytes can round-trip through an API Gateway text body.
+        return true;
     }
 
     private static Map<String, String> headers(HttpHeaders headers) {

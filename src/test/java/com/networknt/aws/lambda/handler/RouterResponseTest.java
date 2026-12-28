@@ -83,6 +83,25 @@ class RouterResponseTest {
         assertArrayEquals(data, Base64.getDecoder().decode(response.getBody()));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "application/yaml", "application/x-ndjson"})
+    void preservesUncodedUtf8RegardlessOfMediaType(String type) throws Exception {
+        var text = "café 東京";
+        var response = route("GET", 200, type.isEmpty() ? null : type, null,
+                text.getBytes(StandardCharsets.UTF_8)).getResponse();
+        assertFalse(response.getIsBase64Encoded());
+        assertEquals(text, response.getBody());
+    }
+
+    @Test
+    void noOpRuleCannotPassAnOpaqueResponse() throws Exception {
+        var exchange = route("POST", 200, "text/plain", "gzip", new byte[]{1, 2, 3});
+        var status = new ResponseTransformerMiddleware("reqtrans_test").execute(exchange);
+        assertTrue(exchange.isChainStopped());
+        assertEquals("ERR14004", status.getCode());
+        assertFalse(exchange.getResponse().getBody().contains("AQID"));
+    }
+
     @Test
     void preservesTextAndEmptyResponses() throws Exception {
         var text = route("GET", 200, "application/problem+json", null, "東京".getBytes(StandardCharsets.UTF_8)).getResponse();
