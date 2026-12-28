@@ -49,7 +49,7 @@ Custom response handlers must return `Phase.RESPONSE` from `LambdaHandler.phase(
 
 Request and response rules receive Base64-encoded text as decoded UTF-8. Return plain text for body replacements. The transformer clears the encoding flag on replacement and preserves untouched events. Remove manual Base64 conversion from text rules and exclude binary payloads from text transformations.
 
-For [routed responses](https://github.com/networknt/light-lambda-native/issues/265), configure REST API Gateway binary media types for compressed or invalid UTF-8 bodies. They are omitted from response-body audits. Rules receive `responseBodyBase64` instead of `responseBody` for these responses. Each matching rule must reject the response or explicitly return `acceptOpaqueResponse: true`. Otherwise the chain fails with `ERR14004`. Text replacements are unsupported for opaque responses.
+For [routed responses](https://github.com/networknt/light-lambda-native/issues/265), configure REST API Gateway binary media types for compressed or invalid UTF-8 bodies. Response-body audits record only an omission marker for Base64 bodies. Rules receive `responseBodyBase64` instead of `responseBody` for these responses. Each matching rule must reject the response or explicitly return `acceptOpaqueResponse: true`. Otherwise the chain fails with `ERR14004`. Text replacements are unsupported for opaque responses.
 
 ### Upgrade warning for rate limits
 
@@ -70,6 +70,9 @@ Before upgrading, search production logs for exceptions from `RequestTransformer
 Earlier versions could log tokens, API keys and client secrets. The bundled `logback.xml` enabled trace logging by default. If you used that configuration or enabled debug or trace logging for `com.networknt` in a custom configuration, restrict access to affected logs or delete them in line with your retention policy. Rotate any exposed long-lived credentials. See [#234](https://github.com/networknt/light-lambda-native/issues/234).
 
 ### Fixed
+
+- The router filters a fixed set of transport headers. Names in Connection no longer suppress application headers.
+- Audit records use `[base64 body omitted]` for nonempty Base64 request and response bodies. Ignore empty entries in response Content-Encoding when deciding whether to return text.
 
 - HTTP routing lets the JDK client set restricted headers such as Host and Content-Length, strips hop-by-hop headers and accepts bodyless POST, PUT and PATCH when permitted. With body validation enabled, a missing required body returns HTTP 400 (`ERR11014`). See [#225](https://github.com/networknt/light-lambda-native/issues/225).
 

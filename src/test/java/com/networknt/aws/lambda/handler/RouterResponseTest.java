@@ -102,6 +102,16 @@ class RouterResponseTest {
         assertFalse(exchange.getResponse().getBody().contains("AQID"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", ", identity, ,", "identity,,identity"})
+    void ignoresEmptyContentCodings(String coding) throws Exception {
+        byte[] bytes = "café".getBytes(StandardCharsets.UTF_8);
+        var response = route("GET", 200, "text/plain", coding, bytes).getResponse();
+        assertFalse(response.getIsBase64Encoded());
+        assertEquals("café", response.getBody());
+        assertTrue(route("GET", 200, "text/plain", coding + ",gzip", bytes).getResponse().getIsBase64Encoded());
+    }
+
     @Test
     void preservesTextAndEmptyResponses() throws Exception {
         var text = route("GET", 200, "application/problem+json", null, "東京".getBytes(StandardCharsets.UTF_8)).getResponse();
