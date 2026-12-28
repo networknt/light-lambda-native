@@ -1,0 +1,6 @@
+enabled: true
+hashEnabled: false
+pathPrefixAuths:
+  - pathPrefix: /v1
+    headerName: X-Key
+    apiKey: fixture

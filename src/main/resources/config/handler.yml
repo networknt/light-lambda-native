@@ -54,12 +54,13 @@ chains:
     - requestHeader
     - requestTransformer
     - audit
-    - token
-    - router
     - specification
     - security
     - sanitizer
     - validator
+    # Check the caller before adding service credentials or sending an HTTP request.
+    - token
+    - router
   response:
     - responseHeader
     - responseCors
