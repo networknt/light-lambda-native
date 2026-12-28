@@ -43,7 +43,9 @@ Custom response handlers must return `Phase.RESPONSE` from `LambdaHandler.phase(
 
 ### Base64 bodies in transformer rules
 
-Request and response rules now receive Base64-encoded bodies as decoded UTF-8 text. Return plain text for body replacements. The transformer clears the encoding flag on replacement and preserves untouched events. Remove manual Base64 conversion from text rules and exclude binary payloads from text transformations.
+Request and response rules receive Base64-encoded text as decoded UTF-8. Return plain text for body replacements. The transformer clears the encoding flag on replacement and preserves untouched events. Remove manual Base64 conversion from text rules and exclude binary payloads from text transformations.
+
+For [routed responses](https://github.com/networknt/light-lambda-native/issues/265), configure REST API Gateway binary media types for compressed or invalid UTF-8 bodies. They are omitted from response-body audits. Rules receive `responseBodyBase64` instead of `responseBody` for these responses. Each matching rule must reject the response or explicitly return `acceptOpaqueResponse: true`. Otherwise the chain fails with `ERR14004`. Text replacements are unsupported for opaque responses.
 
 ### Upgrade warning for rate limits
 

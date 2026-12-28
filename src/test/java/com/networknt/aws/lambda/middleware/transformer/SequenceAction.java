@@ -17,6 +17,24 @@ public class SequenceAction implements IAction {
         String body = phase + "Body";
         String headers = phase + "Headers";
         result.put(RuleConstants.RESULT, true);
+        if (input.containsKey("responseBodyBase64")) {
+            if (input.containsKey(body)) throw new AssertionError("Opaque bytes exposed as text");
+            Map<?, ?> current = (Map<?, ?>) input.get(headers);
+            switch (String.valueOf(current.get("content-type"))) {
+                case "application/pdf" -> result.put(body, "replacement");
+                case "image/png" -> {
+                    result.put("acceptOpaqueResponse", true);
+                    result.put(headers, Map.of("update", Map.of("X-Checked", "yes")));
+                }
+                case "text/plain" -> { } // A text-only rule that did not inspect the opaque body.
+                default -> {
+                    result.put("validationError", true);
+                    result.put("errorMessage", "denied");
+                    result.put("statusCode", 403);
+                }
+            }
+            return;
+        }
         if (ruleId.equals("sequence-second")) {
             Map<?, ?> current = (Map<?, ?>) input.get(headers);
             result.put(body, input.get(body) + "-" + (current == null ? "missing" : current.get("First")));
