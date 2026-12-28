@@ -1,5 +1,8 @@
 package com.networknt.aws.lambda.handler.middleware.audit;
 
+import com.jayway.jsonpath.Configuration;
+import com.jayway.jsonpath.EvaluationListener;
+import com.jayway.jsonpath.JsonPath;
 import com.networknt.audit.AuditConfig;
 import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.LightLambdaExchange;
@@ -220,7 +223,16 @@ public class AuditMiddleware implements MiddlewareHandler {
     private static String maskedBody(String body, String key, String type) {
         try {
             if ("application/json".equals(type) || (type.contains("/") && type.endsWith("+json"))) {
-                String masked = Mask.maskJson(body, key);
+                // The published Mask can silently leave an unsupported match unchanged
+                // after masking a different field. Guard its actual JSONPath matches.
+                var config = Configuration.defaultConfiguration().addEvaluationListeners(match -> {
+                    var value = match.result();
+                    if (value != null && !(value instanceof String || value instanceof Integer || value instanceof List<?>)) {
+                        throw new IllegalArgumentException("Unsupported JSON mask target");
+                    }
+                    return EvaluationListener.EvaluationContinuation.CONTINUE;
+                });
+                String masked = Mask.maskJson(JsonPath.using(config).parse(body), key);
                 // A missing or unmatched rule can return the original JSON with different whitespace.
                 var mapper = Config.getInstance().getMapper();
                 if (masked == null || masked.equals(body)

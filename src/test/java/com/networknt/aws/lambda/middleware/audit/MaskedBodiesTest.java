@@ -13,6 +13,7 @@ import com.networknt.aws.lambda.handler.middleware.audit.AuditMiddleware;
 import com.networknt.config.Config;
 import com.networknt.config.JsonMapper;
 import com.networknt.utility.Constants;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -25,6 +26,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Isolated
 class MaskedBodiesTest {
+    @Test
+    void nullTargetDoesNotDiscardAnotherMaskedField() {
+        var log = audit("application/json", "{\"password\":\"fixture-secret\",\"private\":null}", true);
+        for (String key : List.of("requestBody", "responseBody")) {
+            var body = JsonMapper.string2Map((String) log.get(key));
+            assertTrue(body.containsKey("private"));
+            assertNull(body.get("private"));
+            assertTrue(body.get("password").toString().matches("\\*+"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"123456789012345", "12.34", "true", "{\"secret\":\"fixture\"}"})
+    void omitsPartiallyMaskedJson(String value) {
+        var log = audit("application/json", "{\"password\":\"fixture-secret\",\"private\":" + value + "}", true);
+        for (String key : List.of("requestBody", "responseBody")) assertEquals("[body omitted]", log.get(key));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "application/x-www-form-urlencoded", "application/jsonp", "textual/foo",
             "application/xml-extra", "application/octet-stream", "application/json"})
