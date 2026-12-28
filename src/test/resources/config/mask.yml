@@ -6,5 +6,7 @@ string:
 json:
   requestBody:
     "$.password": "(.*)"
+    "$.private": "(.*)"
   responseBody:
     "$.password": "(.*)"
+    "$.private": "(.*)"
