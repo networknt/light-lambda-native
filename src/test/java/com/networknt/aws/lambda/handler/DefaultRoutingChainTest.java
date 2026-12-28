@@ -64,6 +64,7 @@ class DefaultRoutingChainTest {
                 return;
             }
             byte[] body = ("\"routed-" + http.getRequestMethod() + "\"").getBytes(StandardCharsets.UTF_8);
+            http.getResponseHeaders().set("Content-Type", "application/json");
             http.sendResponseHeaders(202, body.length);
             try (var out = http.getResponseBody()) {
                 out.write(body);

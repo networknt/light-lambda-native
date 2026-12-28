@@ -172,6 +172,7 @@ class TokenPrivacyTest {
         server.createContext("/", request -> {
             try (request) {
                 byte[] body = "private-body".getBytes(StandardCharsets.UTF_8);
+                request.getResponseHeaders().set("Content-Type", "text/plain");
                 request.getResponseHeaders().set("Set-Cookie", "private-cookie");
                 request.sendResponseHeaders(200, body.length);
                 request.getResponseBody().write(body);
