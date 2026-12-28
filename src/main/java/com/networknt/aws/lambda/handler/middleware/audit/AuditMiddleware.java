@@ -180,6 +180,8 @@ public class AuditMiddleware implements MiddlewareHandler {
 
     // Audit request body automatically if body handler enabled
     private void auditRequestBody(LightLambdaExchange exchange, Map<String, Object> auditMap) {
+        // The declared media type describes the decoded body, not the transport text.
+        if (Boolean.TRUE.equals(exchange.getRequest().getIsBase64Encoded())) return;
         String requestBodyString = exchange.getRequest().getBody();
         // Mask requestBody json string if mask enabled
         if (requestBodyString != null && !requestBodyString.isEmpty()) {

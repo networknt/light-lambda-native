@@ -27,7 +27,6 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Set;
 import java.util.List;
 import java.util.Locale;
@@ -183,25 +182,9 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
             "transfer-encoding", "upgrade", "proxy-connection");
 
     private static void copyRequestHeaders(APIGatewayProxyRequestEvent request, HttpRequest.Builder builder) {
-        var excluded = new HashSet<>(TRANSPORT_HEADERS);
         request.getHeaders().forEach((name, value) -> {
-            if ("connection".equalsIgnoreCase(name)) excludeConnectionOptions(excluded, value);
+            if (!TRANSPORT_HEADERS.contains(name.toLowerCase(Locale.ROOT))) builder.header(name, value);
         });
-        if (request.getMultiValueHeaders() != null) {
-            request.getMultiValueHeaders().forEach((name, values) -> {
-                if ("connection".equalsIgnoreCase(name) && values != null) {
-                    values.forEach(value -> excludeConnectionOptions(excluded, value));
-                }
-            });
-        }
-        request.getHeaders().forEach((name, value) -> {
-            if (!excluded.contains(name.toLowerCase(Locale.ROOT))) builder.header(name, value);
-        });
-    }
-
-    private static void excludeConnectionOptions(Set<String> excluded, String value) {
-        if (value == null) return;
-        for (String option : value.split(",")) excluded.add(option.trim().toLowerCase(Locale.ROOT));
     }
 
     protected String resolveHost(String serviceId) {
