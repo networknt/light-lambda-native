@@ -27,6 +27,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -105,7 +107,7 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                     try {
                         HttpRequest.Builder builder = request.initBuilder(destination,
                                 HttpMethod.valueOf(requestEvent.getHttpMethod()));
-                        requestEvent.getHeaders().forEach(builder::header);
+                        copyRequestHeaders(requestEvent, builder);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
                         HttpResponse<String> response = (HttpResponse<String>) request.send(builder,
                                 HttpResponse.BodyHandlers.ofString());
@@ -133,18 +135,20 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                         || "patch".equalsIgnoreCase(method)) {
                     HttpClientRequest request = new HttpClientRequest();
                     try {
+                        // HttpClientRequest returns a null publisher for Optional.empty().
+                        String body = requestEvent.getBody();
                         HttpRequest.Builder builder = request.initBuilder(destination,
-                                HttpMethod.valueOf(requestEvent.getHttpMethod()), Optional.of(requestEvent.getBody()));
-                        if (Boolean.TRUE.equals(requestEvent.getIsBase64Encoded())) {
+                                HttpMethod.valueOf(requestEvent.getHttpMethod()), Optional.of(body == null ? "" : body));
+                        if (body != null && Boolean.TRUE.equals(requestEvent.getIsBase64Encoded())) {
                             byte[] bytes;
                             try {
-                                bytes = Base64.getDecoder().decode(requestEvent.getBody());
+                                bytes = Base64.getDecoder().decode(body);
                             } catch (IllegalArgumentException malformed) {
                                 return new Status("ERR10015", "base64");
                             }
                             builder.method(requestEvent.getHttpMethod(), HttpRequest.BodyPublishers.ofByteArray(bytes));
                         }
-                        requestEvent.getHeaders().forEach(builder::header);
+                        copyRequestHeaders(requestEvent, builder);
                         builder.timeout(Duration.ofMillis(config.getMaxRequestTime()));
                         HttpResponse<String> response = (HttpResponse<String>) request.send(builder,
                                 HttpResponse.BodyHandlers.ofString());
@@ -180,6 +184,32 @@ public class LambdaRouterMiddleware implements MiddlewareHandler {
                 return new Status(EXCHANGE_HAS_FAILED_STATE, exchange.getState());
             }
         }
+    }
+
+    private static final Set<String> TRANSPORT_HEADERS = Set.of("host", "expect", "content-length",
+            "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
+            "transfer-encoding", "upgrade", "proxy-connection");
+
+    private static void copyRequestHeaders(APIGatewayProxyRequestEvent request, HttpRequest.Builder builder) {
+        var excluded = new HashSet<>(TRANSPORT_HEADERS);
+        request.getHeaders().forEach((name, value) -> {
+            if ("connection".equalsIgnoreCase(name)) excludeConnectionOptions(excluded, value);
+        });
+        if (request.getMultiValueHeaders() != null) {
+            request.getMultiValueHeaders().forEach((name, values) -> {
+                if ("connection".equalsIgnoreCase(name) && values != null) {
+                    values.forEach(value -> excludeConnectionOptions(excluded, value));
+                }
+            });
+        }
+        request.getHeaders().forEach((name, value) -> {
+            if (!excluded.contains(name.toLowerCase(Locale.ROOT))) builder.header(name, value);
+        });
+    }
+
+    private static void excludeConnectionOptions(Set<String> excluded, String value) {
+        if (value == null) return;
+        for (String option : value.split(",")) excluded.add(option.trim().toLowerCase(Locale.ROOT));
     }
 
     protected String resolveHost(String serviceId) {

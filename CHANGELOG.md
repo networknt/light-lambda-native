@@ -65,6 +65,8 @@ Earlier versions could log tokens, API keys and client secrets. The bundled `log
 
 ### Fixed
 
+- HTTP routing lets the JDK client set restricted headers such as Host and Content-Length, strips hop-by-hop headers and accepts bodyless POST, PUT and PATCH when permitted. With body validation enabled, a missing required body returns HTTP 400 (`ERR11014`). See [#225](https://github.com/networknt/light-lambda-native/issues/225).
+
 - Packaged JVM and native configurations now register the request and response CORS handlers, both header handlers and the cache handler. CORS is enabled by default with no allowed origins. Set `cors.allowedOrigins` in `values.yml` before upgrading if clients send an `Origin` header. Otherwise the CORS handler rejects those requests with HTTP 403 (`ERR10092`). The packaged configuration no longer routes cache inspection requests. If you need this feature, explicitly configure the cache route behind authenticated, authorized administrative access. Review custom handler files before upgrading.
 
 - Auditing `responseBody` now reads the finalized response without interrupting delivery, including responses without headers.
