@@ -70,6 +70,7 @@ public class SanitizerMiddlewareTest {
     public void testSanitizerMiddlewareBody() {
         var apiGatewayProxyRequestEvent = TestUtils.createTestRequestEvent();
         String body = "{\"key\":\"<script>alert('test')</script>\"}";
+        apiGatewayProxyRequestEvent.setIsBase64Encoded(false);
         apiGatewayProxyRequestEvent.setBody(body);
         InvocationResponse invocation = InvocationResponse.builder()
                 .requestId("12345")
@@ -101,6 +102,7 @@ public class SanitizerMiddlewareTest {
         apiGatewayProxyRequestEvent.setHeaders(headerMap);
         // invalid JSON: unquoted string value for "field"
         String body = "{\n    \"field\": a\n}";
+        apiGatewayProxyRequestEvent.setIsBase64Encoded(false);
         apiGatewayProxyRequestEvent.setBody(body);
         InvocationResponse invocation = InvocationResponse.builder()
                 .requestId("12345")
@@ -131,6 +133,7 @@ public class SanitizerMiddlewareTest {
         apiGatewayProxyRequestEvent.setHeaders(headerMap);
         // invalid JSON array: unquoted string value for "field"
         String body = "[ {\"field\": a} ]";
+        apiGatewayProxyRequestEvent.setIsBase64Encoded(false);
         apiGatewayProxyRequestEvent.setBody(body);
         InvocationResponse invocation = InvocationResponse.builder()
                 .requestId("12345")
@@ -158,6 +161,7 @@ public class SanitizerMiddlewareTest {
         var apiGatewayProxyRequestEvent = TestUtils.createTestRequestEvent();
         // a plain, non-JSON body must not be rejected by the new parse guard.
         String body = "hello";
+        apiGatewayProxyRequestEvent.setIsBase64Encoded(false);
         apiGatewayProxyRequestEvent.setBody(body);
         InvocationResponse invocation = InvocationResponse.builder()
                 .requestId("12345")
