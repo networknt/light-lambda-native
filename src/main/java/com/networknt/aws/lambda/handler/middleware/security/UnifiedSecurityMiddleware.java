@@ -29,7 +29,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     static final String SWT = "swt";
     static final String MISSING_AUTH_TOKEN = "ERR10002";
     static final String INVALID_AUTHORIZATION_HEADER = "ERR12003";
-    static final String HANDLER_NOT_FOUND = "ERR11200";
+    static final String HANDLER_UNAVAILABLE = "ERR10101";
     static final String MISSING_PATH_PREFIX_AUTH = "ERR10078";
     static final String AMBIGUOUS_REQUEST_PATH = "ERR10099";
     private final UnifiedSecurityConfig config;
@@ -132,15 +132,21 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         return new Status(INVALID_AUTHORIZATION_HEADER, scheme == AuthorizationScheme.UNKNOWN ? "unknown" : scheme.name());
     }
 
+    private static Status handlerUnavailable() {
+        // Older status catalogs map unknown codes to HTTP 400.
+        return new Status(500, HANDLER_UNAVAILABLE, "AUTHENTICATION_HANDLER_UNAVAILABLE",
+                "A required authentication handler is unavailable.");
+    }
+
     private <T extends LambdaHandler> Status invoke(String alias, Class<T> type, Function<T, Status> verify) {
         LambdaHandler handler = Handler.getHandlers().get(alias);
         if (!type.isInstance(handler)) {
             LOG.error("Unified security requires {} registered as {}", type.getName(), alias);
-            return new Status(HANDLER_NOT_FOUND, type.getName() + "@" + alias);
+            return handlerUnavailable();
         }
         if (!handler.isEnabled()) {
             LOG.error("Unified security requires the disabled handler {}", alias);
-            return disabledMiddlewareStatus();
+            return handlerUnavailable();
         }
         return verify.apply(type.cast(handler));
     }
