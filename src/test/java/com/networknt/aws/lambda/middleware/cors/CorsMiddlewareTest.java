@@ -83,6 +83,8 @@ public class CorsMiddlewareTest {
         requestEvent.getHeaders().put(ORIGIN, "https://def.com");
         requestEvent.getHeaders().put(HeaderKey.TRACEABILITY, "12345");
         requestEvent.setHttpMethod("GET");
+        requestEvent.setBody(null);
+        requestEvent.setIsBase64Encoded(false);
 
         InvocationResponse invocation = InvocationResponse.builder()
                 .requestId("12345")
