@@ -26,6 +26,9 @@ The ZIP is `lambda-native-custom-runtime.zip` and contains executable
 `lambda-native` and `bootstrap` files. HTTP and HTTPS protocols are enabled.
 Build or packaging failures stop the script with a nonzero exit status.
 
+Before release, follow the [deployed API Gateway verification procedure](doc/gateway-verification.md)
+for both native release candidates.
+
 Run the native-build script regression tests separately with Python 3 and `zip`:
 
 ```sh
