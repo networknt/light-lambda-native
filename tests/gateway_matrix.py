@@ -115,6 +115,11 @@ def capture(url):
             body = response.read(65537)
             if len(body) > 65536:
                 raise ValueError("Unexpected fixture size")
+            # A bounded read can return a short body at EOF without raising IncompleteRead.
+            declared = response.getheader("Content-Length")
+            if declared is not None and (not re.fullmatch(r"[0-9]+", declared.strip())
+                                         or int(declared) != len(body)):
+                raise ValueError("Incomplete fixture response or invalid Content-Length")
             row = wire(response.getheaders(), body)
             request_id = response.getheader("x-amzn-requestid")
             row.update(status=response.status, request_id=request_id if valid_id(request_id) else None)
@@ -212,7 +217,7 @@ def summary(report, errors):
     yield "case\tresult\trequest_id\tstatus\tcalls\tgateway\tbackend_sha256\tclient_sha256\tcheck"
     for profile in PROFILES:
         rows = report["profiles"].get(profile, {})
-        for name in cases(profile):
+        for name, expected in cases(profile).items():
             key = profile + "/" + name
             row = rows.get(name, {})
             reasons = errors.get(key, [])
@@ -225,7 +230,7 @@ def summary(report, errors):
             fields.append(gateway if gateway in ("single", "identical-maps", "preserved",
                                                   "rejected", "combined", "dropped") else "-")
             for field in ("backend_sha256", "client_sha256"):
-                value = row.get(field)
+                value = row.get(field) if field in expected else None
                 fields.append(value if isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) else "-")
             yield "\t".join([*fields, ", ".join(reasons)])
 

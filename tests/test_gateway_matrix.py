@@ -47,7 +47,7 @@ class GatewayMatrixTest(unittest.TestCase):
         for wrong in (matrix.JSON, base64.b64encode(matrix.GZIP)):
             self.assertNotEqual(expected["client_sha256"], matrix.wire(headers, wrong)["client_sha256"])
 
-    def test_capture_over_loopback(self):
+    def capture_fixture(self, text=matrix.TEXT, declared_length=None):
         observed = {}
 
         class Fixture(http.server.BaseHTTPRequestHandler):
@@ -58,6 +58,10 @@ class GatewayMatrixTest(unittest.TestCase):
                                   self.headers.get_all("Accept-Encoding"))
                 self.send_response(200)
                 self.send_header("Content-Type", media)
+                if name == "text":
+                    body = text
+                    if declared_length is not None:
+                        self.send_header("Content-Length", str(declared_length))
                 if encoding:
                     self.send_header("Content-Encoding", encoding)
                 for cookie in matrix.COOKIES:
@@ -78,6 +82,10 @@ class GatewayMatrixTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+        return observed, rows
+
+    def test_capture_over_loopback(self):
+        observed, rows = self.capture_fixture(declared_length=len(matrix.TEXT))
         for name, (_, _, encoding, accept) in matrix.RESPONSES.items():
             self.assertEqual((["one", "two"], accept, [encoding or "identity"]), observed[name])
             key = "response-" + name
@@ -86,6 +94,17 @@ class GatewayMatrixTest(unittest.TestCase):
             for field, value in row.items():
                 self.assertEqual(matrix.cases("explicit")[key][field], value)
             self.assertNotIn("calls", row)
+
+    def test_capture_rejects_short_body_even_when_fixture_bytes_match(self):
+        with self.assertRaisesRegex(ValueError, "Incomplete fixture"):
+            self.capture_fixture(declared_length=100)
+
+    def test_capture_size_limit_without_content_length(self):
+        body = b"x" * 65536
+        _, rows = self.capture_fixture(text=body)
+        self.assertEqual(matrix.digest(body), rows["response-text"]["client_sha256"])
+        with self.assertRaisesRegex(ValueError, "Unexpected fixture size"):
+            self.capture_fixture(text=body + b"x")
 
     def test_capture_requires_plain_https_base_url(self):
         for url in ("http://example.org", "https://user@example.org", "https://example.org/?key=test"):
@@ -139,6 +158,22 @@ class GatewayMatrixTest(unittest.TestCase):
     def test_duplicate_json_keys_are_rejected(self):
         with self.assertRaises(ValueError):
             json.loads('{"calls": 2, "calls": 1}', object_pairs_hook=matrix.unique_fields)
+
+    def test_summary_only_exports_checksums_declared_for_each_case(self):
+        report = matrix.template("master")
+        rows = report["profiles"]["explicit"]
+        rows["swt-secret/single"].update(backend_sha256="a" * 64, client_sha256="b" * 64)
+        rows["proxy-PUT"].update(backend_sha256="c" * 64, client_sha256="d" * 64)
+        rows["response-text"].update(backend_sha256="e" * 64, client_sha256="f" * 64)
+        errors = matrix.check(report)
+        self.assertIn("unexpected field", errors["explicit/swt-secret/single"])
+        lines = list(matrix.summary(report, errors))
+        hashes = {line.split("\t")[0]: line.split("\t")[6:8] for line in lines}
+        self.assertEqual(["-", "-"], hashes["explicit/swt-secret/single"])
+        self.assertEqual(["c" * 64, "-"], hashes["explicit/proxy-PUT"])
+        self.assertEqual(["e" * 64, "f" * 64], hashes["explicit/response-text"])
+        for digit in "abd":
+            self.assertNotIn(digit * 64, "\n".join(lines))
 
     def test_do_not_echo_unexpected_input(self):
         report = matrix.template("master")
