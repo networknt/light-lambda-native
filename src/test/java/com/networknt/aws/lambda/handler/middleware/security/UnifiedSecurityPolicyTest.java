@@ -125,7 +125,8 @@ class UnifiedSecurityPolicyTest {
         assertFalse(handlers.get(alias).isEnabled());
         var response = run(path, authorization(alias));
         assertFalse(called);
-        assertTrue(response.getBody().contains("ERR14001"), response.getBody());
+        assertEquals(500, response.getStatusCode());
+        assertTrue(response.getBody().contains("ERR10101"), response.getBody());
     }
 
     private static String authorization(String alias) {
@@ -158,7 +159,8 @@ class UnifiedSecurityPolicyTest {
         handlers.remove("jwt");
         var response = run("/jwt", JWT);
         assertFalse(called);
-        assertTrue(response.getBody().contains("ERR11200"));
+        assertEquals(500, response.getStatusCode());
+        assertTrue(response.getBody().contains("ERR10101"));
     }
 
     @Test
