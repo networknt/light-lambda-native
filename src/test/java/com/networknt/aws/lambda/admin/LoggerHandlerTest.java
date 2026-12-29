@@ -24,6 +24,8 @@ public class LoggerHandlerTest {
         APIGatewayProxyRequestEvent requestEvent = TestUtils.createTestRequestEvent();
         requestEvent.setPath("/adm/logger");
         requestEvent.setHttpMethod("GET");
+        requestEvent.setBody(null);
+        requestEvent.setIsBase64Encoded(false);
         LambdaApp lambdaApp = new LambdaApp();
         Context lambdaContext = new LambdaContext("1");
         APIGatewayProxyResponseEvent responseEvent = lambdaApp.handleRequest(requestEvent, lambdaContext);
