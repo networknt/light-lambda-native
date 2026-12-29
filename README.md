@@ -26,6 +26,13 @@ The ZIP is `lambda-native-custom-runtime.zip` and contains executable
 `lambda-native` and `bootstrap` files. HTTP and HTTPS protocols are enabled.
 Build or packaging failures stop the script with a nonzero exit status.
 
+Use a matching `com.networknt:schema-validator` build containing the repeated
+parameter checks from [light-aws-lambda#218](https://github.com/networknt/light-aws-lambda/issues/218).
+The native middleware passes both event maps to `RequestValidator.validateRequest`
+once. It checks each repeated scalar and validates arrays as collections.
+Older snapshots can compile while skipping checks. Run `mvn clean verify` with
+the resolved validator before packaging.
+
 Before release, follow the [deployed API Gateway verification procedure](doc/gateway-verification.md)
 for both native release candidates.
 

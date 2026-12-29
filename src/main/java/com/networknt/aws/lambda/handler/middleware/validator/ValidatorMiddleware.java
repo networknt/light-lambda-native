@@ -31,7 +31,7 @@ public class ValidatorMiddleware implements MiddlewareHandler {
     public ValidatorMiddleware() {
         config = ValidatorConfig.load();
         final SchemaValidator schemaValidator = new SchemaValidator(OpenApiMiddleware.helper.openApi3);
-        this.requestValidator = new MultiValueRequestValidator(schemaValidator, config);
+        this.requestValidator = new RequestValidator(schemaValidator, config);
         LOG.info("ValidatorMiddleware is constructed");
     }
 
@@ -58,7 +58,7 @@ public class ValidatorMiddleware implements MiddlewareHandler {
         if (RoutedBody.encodedProxyJson(request)) request = request.clone();
         Status error = RoutedBody.decodeForChecks(request);
         if (error != null) return error;
-        // The dependency skips validation entirely for null bodies.
+        // Preserve the native missing-body error before validating parameters.
         if (!config.isSkipBodyValidation() && (request.getBody() == null
                 || request.getBody().isEmpty())) {
             var body = openApiOperation.getOperation().getRequestBody();
