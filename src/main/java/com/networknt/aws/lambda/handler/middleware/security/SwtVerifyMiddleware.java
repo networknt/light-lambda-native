@@ -71,9 +71,10 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
         String reqPath = exchange.getRequest().getPath();
         // Skipped requests must not carry client-sent copies of verified claims.
         ClaimHeaders.clear(exchange.getRequest(), config.getPassThroughClaims());
-        // if request path is in the skipPathPrefixes in the config, call the next handler directly to skip the security check.
-        if (config.getSkipPathPrefixes() != null && !RequestPaths.hasDotSegment(reqPath)
-                && config.getSkipPathPrefixes().stream().anyMatch(reqPath::startsWith)) {
+        if (RequestPaths.hasDotSegment(reqPath)) {
+            return RequestPaths.ambiguousPathStatus();
+        }
+        if (config.getSkipPathPrefixes() != null && config.getSkipPathPrefixes().stream().anyMatch(reqPath::startsWith)) {
             LOG.trace("Skip request path base on skipPathPrefixes for " + reqPath);
             LOG.debug("SwtVerifyMiddleware.execute ends.");
             return successMiddlewareStatus();
