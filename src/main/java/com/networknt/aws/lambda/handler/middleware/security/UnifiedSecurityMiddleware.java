@@ -7,7 +7,6 @@ import com.networknt.aws.lambda.handler.MiddlewareHandler;
 import com.networknt.aws.lambda.LightLambdaExchange;
 import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.config.ConfigException;
-import com.networknt.utility.MapUtil;
 import com.networknt.security.SecurityConfig;
 import com.networknt.security.UnifiedPathPrefixAuth;
 import com.networknt.security.UnifiedSecurityConfig;
@@ -18,7 +17,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Function;
 
 public class UnifiedSecurityMiddleware implements MiddlewareHandler {
@@ -67,8 +65,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         ClaimHeaders.clearExceptSwtCredentials(exchange.getRequest(), securityConfig);
         // The router forwards the original path, so a backend could resolve a dot segment to a path with a different policy.
         if (RequestPaths.hasDotSegment(path)) {
-            LOG.error("Rejected a request path with a dot segment");
-            return RequestPaths.ambiguousPathStatus();
+            return reject(exchange, null, "dot segment", RequestPaths.ambiguousPathStatus());
         }
         if (config.getAnonymousPrefixes() != null && config.getAnonymousPrefixes().stream()
                 .anyMatch(prefix -> RequestPaths.matchesSegments(path, prefix))) {
@@ -78,16 +75,60 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         if (config.getPathPrefixAuths() != null) {
             for (UnifiedPathPrefixAuth policy : config.getPathPrefixAuths()) {
                 if (path.startsWith(policy.getPrefix())) {
-                    return authenticate(exchange, path, policy);
+                    Status status = authenticate(exchange, path, policy);
+                    if (status != null && status.getStatusCode() >= 400) {
+                        return reject(exchange, policy, rejectionReason(status), status);
+                    }
+                    return status;
                 }
             }
         }
-        return new Status(MISSING_PATH_PREFIX_AUTH, path);
+        return reject(exchange, null, "no matching policy", new Status(MISSING_PATH_PREFIX_AUTH, path));
+    }
+
+    private static String rejectionReason(Status status) {
+        return switch (status.getCode()) {
+            case MISSING_PATH_PREFIX_AUTH -> "no authentication method configured";
+            case MISSING_AUTH_TOKEN -> "missing authentication token";
+            case INVALID_AUTHORIZATION_HEADER -> "invalid or disallowed Authorization scheme or credentials";
+            case HANDLER_UNAVAILABLE -> "authentication handler unavailable";
+            case "ERR_AMBIGUOUS_SECURITY_HEADER" -> "ambiguous security header";
+            default -> "authentication failed";
+        };
+    }
+
+    private static Status reject(LightLambdaExchange exchange, UnifiedPathPrefixAuth policy, String reason, Status status) {
+        // Only log configured prefixes and known schemes. The request path and status description may contain user input.
+        String scheme;
+        if (policy != null && policy.isApikey() && !requiresAuthorization(policy)) {
+            scheme = "APIKEY";
+        } else {
+            String header = authorizationHeader(exchange);
+            scheme = header == null ? "MISSING" : AuthorizationScheme.parse(header).name();
+        }
+        LOG.warn("Unified security rejected request prefix={} scheme={} reason={} code={}",
+                policy == null ? "unmatched" : policy.getPrefix(), scheme, reason, status.getCode());
+        return status;
+    }
+
+    private static String authorizationHeader(LightLambdaExchange exchange) {
+        // Rejection logging also runs for malformed headers, including null values.
+        Map<String, String> headers = exchange.getRequest().getHeaders();
+        if (headers != null) {
+            for (var entry : headers.entrySet()) {
+                if (HeaderKey.AUTHORIZATION.equalsIgnoreCase(entry.getKey())) return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static boolean requiresAuthorization(UnifiedPathPrefixAuth policy) {
+        return policy.isBasic() || policy.isJwt() || policy.isSwt();
     }
 
     private Status authenticate(LightLambdaExchange exchange, String path, UnifiedPathPrefixAuth policy) {
         // Authorization schemes take precedence when a prefix also configures an API key.
-        if (!policy.isBasic() && !policy.isJwt() && !policy.isSwt()) {
+        if (!requiresAuthorization(policy)) {
             if (policy.isApikey()) {
                 Status status = invoke(API_KEY, ApiKeyMiddleware.class,
                         handler -> handler.handleRequiredApiKey(exchange, path));
@@ -99,8 +140,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
 
         Status headerError = SecurityHeaders.check(exchange.getRequest(), HeaderKey.AUTHORIZATION);
         if (headerError != null) return headerError;
-        String authorization = Optional.ofNullable(exchange.getRequest().getHeaders())
-                .flatMap(headers -> MapUtil.getValueIgnoreCase(headers, HeaderKey.AUTHORIZATION)).orElse(null);
+        String authorization = authorizationHeader(exchange);
         if (authorization == null) {
             Status status = new Status(MISSING_AUTH_TOKEN);
             if (policy.isBasic()) {

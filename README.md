@@ -191,6 +191,10 @@ Fetch each sibling repository’s master and verify the selected commit is its a
 
 For later sibling updates after this PR merges, use the same manifest-update PR and fresh dependent CI procedure. Never silently advance pins or infer qualification from the sibling’s own green build.
 
+## Unified security and API keys
+
+On a matching `pathPrefixAuths` rule, enabling `basic`, `jwt` or `swt` requires an `Authorization` header. The middleware ignores `apikey: true` on that rule. A valid API key alone still returns `ERR10002`. To authenticate with an API key, set `apikey: true` on a prefix with all three Authorization methods disabled.
+
 ## Basic Auth credential hardening
 
 See [A20/A25 assessment and credential ownership](doc/security/basic-auth-credentials.md) for the scoped Basic Auth hardening and remaining memory/logging limits.

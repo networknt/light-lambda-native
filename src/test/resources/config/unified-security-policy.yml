@@ -8,6 +8,9 @@ pathPrefixAuths:
     basic: true
   - prefix: /swt
     swt: true
+  - prefix: /test1/mixed
+    jwt: true
+    apikey: true
   - prefix: /test1
     apikey: true
   - prefix: /both
