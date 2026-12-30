@@ -11,12 +11,20 @@ import java.util.Map;
 final class SecurityHeaders {
     private SecurityHeaders() {}
 
+    // A partial security.yml can omit either default supplied by the bundled configuration.
+    static String swtClientIdHeader(SecurityConfig config) {
+        String name = config.getSwtClientIdHeader();
+        return name == null || name.isBlank() ? "swt-client" : name;
+    }
+
+    static String swtClientSecretHeader(SecurityConfig config) {
+        String name = config.getSwtClientSecretHeader();
+        return name == null || name.isBlank() ? "swt-secret" : name;
+    }
+
     static void clearSwtCredentials(APIGatewayProxyRequestEvent request, SecurityConfig config) {
-        String client = config.getSwtClientIdHeader();
-        String secret = config.getSwtClientSecretHeader();
-        // A partial security.yml can omit the defaults supplied by the bundled configuration.
-        if (client == null || client.isBlank()) client = "swt-client";
-        if (secret == null || secret.isBlank()) secret = "swt-secret";
+        String client = swtClientIdHeader(config);
+        String secret = swtClientSecretHeader(config);
         request.setHeaders(withoutCredentials(request.getHeaders(), client, secret));
         request.setMultiValueHeaders(withoutCredentials(request.getMultiValueHeaders(), client, secret));
     }

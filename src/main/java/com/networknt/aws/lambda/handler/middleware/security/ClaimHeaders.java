@@ -28,7 +28,8 @@ final class ClaimHeaders {
 
     /** SWT needs its inputs until verification finishes, even when a claim will replace one of them. */
     static void clearExceptSwtCredentials(APIGatewayProxyRequestEvent request, SecurityConfig config) {
-        clear(request, config.getPassThroughClaims(), config.getSwtClientIdHeader(), config.getSwtClientSecretHeader());
+        clear(request, config.getPassThroughClaims(),
+                SecurityHeaders.swtClientIdHeader(config), SecurityHeaders.swtClientSecretHeader(config));
     }
 
     static void clear(APIGatewayProxyRequestEvent request, Map<String, String> mappings) {
