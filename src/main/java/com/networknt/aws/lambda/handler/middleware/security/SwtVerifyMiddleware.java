@@ -86,7 +86,8 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
 
     public Status handleSwt(LightLambdaExchange exchange, String reqPath, List<String> jwkServiceIds) {
         Status headerError = SecurityHeaders.check(exchange.getRequest(), HeaderKey.AUTHORIZATION,
-                SCOPE_TOKEN, Constants.CALLER_ID_STRING, config.getSwtClientIdHeader(), config.getSwtClientSecretHeader());
+                SCOPE_TOKEN, Constants.CALLER_ID_STRING,
+                SecurityHeaders.swtClientIdHeader(config), SecurityHeaders.swtClientSecretHeader(config));
         if (headerError != null) return headerError;
         Map<String, Object> auditInfo = null;
         Map<String, String> headerMap = exchange.getRequest().getHeaders();
@@ -109,10 +110,7 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
                 authorization = this.getScopeToken(authorization, headerMap);
                 String swt = SwtVerifier.getTokenFromAuthorization(authorization);
                 if (swt != null) {
-                    Optional<String> optionalSwtClientId = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientIdHeader());
-                    Optional<String> optionalSwtClientSecret = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientSecretHeader());
-
-                    Result<TokenInfo> tokenInfoResult = swtVerifier.verifySwt(swt, reqPath, jwkServiceIds, optionalSwtClientId.orElse(null), optionalSwtClientSecret.orElse(null));
+                    Result<TokenInfo> tokenInfoResult = verifySwt(swt, reqPath, jwkServiceIds, headerMap);
                     if (tokenInfoResult.isFailure()) {
                         // return error status to the user.
                         if (LOG.isDebugEnabled()) LOG.debug("SwtVerifyMiddleware.execute ends with an error.");
@@ -177,6 +175,12 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
 
         }
 
+    }
+
+    private Result<TokenInfo> verifySwt(String token, String reqPath, List<String> jwkServiceIds, Map<String, String> headers) {
+        String clientId = MapUtil.getValueIgnoreCase(headers, SecurityHeaders.swtClientIdHeader(config)).orElse(null);
+        String secret = MapUtil.getValueIgnoreCase(headers, SecurityHeaders.swtClientSecretHeader(config)).orElse(null);
+        return swtVerifier.verifySwt(token, reqPath, jwkServiceIds, clientId, secret);
     }
 
     private void applyClaims(LightLambdaExchange exchange, TokenInfo tokenInfo) {
@@ -281,11 +285,7 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
     protected Status hasValidSecondaryScopes(LightLambdaExchange exchange, String scopeSwt, List<String> secondaryScopes, String reqPath, List<String> jwkServiceIds, Map<String, Object> auditInfo) {
         if (scopeSwt != null) {
             try {
-                Map<String, String> headerMap = exchange.getRequest().getHeaders();
-                Optional<String> optionalSwtClientId = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientIdHeader());
-                Optional<String> optionalSwtClientSecret = MapUtil.getValueIgnoreCase(headerMap, config.getSwtClientSecretHeader());
-
-                Result<TokenInfo> scopeTokenInfo = swtVerifier.verifySwt(scopeSwt, reqPath, jwkServiceIds, optionalSwtClientId.orElse(null), optionalSwtClientSecret.orElse(null));
+                Result<TokenInfo> scopeTokenInfo = verifySwt(scopeSwt, reqPath, jwkServiceIds, exchange.getRequest().getHeaders());
                 if (scopeTokenInfo.isFailure()) {
                     return scopeTokenInfo.getError();
                 }
