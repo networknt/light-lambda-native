@@ -45,7 +45,7 @@ The standalone JWT and SWT handlers also remove client-supplied claim headers on
 
 Standalone SWT and unified security strip incoming credentials named by `security.swtClientIdHeader` and `security.swtClientSecretHeader` before forwarding requests. This includes skipped and anonymous paths and requests authenticated with other schemes. Configure downstream gateways that relied on these credentials to supply their own. See [#245](https://github.com/networknt/light-lambda-native/issues/245).
 
-If you supply a partial `security.yml` and use SWT verification, set both header names explicitly. Omitting either setting can cause HTTP 500 during verification. The bundled defaults are shown below.
+When using a partial `security.yml`, omitted or blank SWT client header names default independently to `swt-client` and `swt-secret`. Explicitly configured custom header names are preserved. See [#302](https://github.com/networknt/light-lambda-native/issues/302).
 
 ```yaml
 swtClientIdHeader: swt-client

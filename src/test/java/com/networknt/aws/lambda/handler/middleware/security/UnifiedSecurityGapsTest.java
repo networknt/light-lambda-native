@@ -389,6 +389,33 @@ class UnifiedSecurityGapsTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"false,verified-id", "false,", "true,verified-id", "true,"})
+    void partialSwtConfigReplacesSecretOnlyWithVerifiedClaim(boolean unified, String claim) {
+        var settings = new HashMap<>(config.getJsonMapConfig("swt-partial"));
+        settings.put("swtClientIdHeader", "X-Client-Id");
+        settings.put("enableVerifyScope", true);
+        settings.put("passThroughClaims", Map.of("clientId", "swt-secret"));
+        verifiedClientId = claim;
+        cache(SecurityConfig.CONFIG_NAME, settings);
+        registerTokenHandlers(SecurityConfig.load());
+
+        var request = request("/swt");
+        request.getHeaders().putAll(Map.of("x-CLIENT-id", "client", "Swt-SECRET", "secret",
+                HeaderKey.SCOPE_TOKEN, "Bearer scope-fixture"));
+        request.setMultiValueHeaders(Map.of("X-Client-ID", List.of("client"), "SWT-secret", List.of("secret")));
+        operation = new OpenApiOperation(new ApiNormalisedPath("/swt", ""), stub(Path.class), "get", stub(Operation.class));
+
+        var security = unified ? new UnifiedSecurityMiddleware(POLICY) : handlers.get("swt");
+        assertEquals(200, run(request, security).getStatusCode());
+        assertSwtCalls(true);
+        var expected = new HashMap<>(Map.of("Authorization", "Bearer opaque-fixture",
+                HeaderKey.SCOPE_TOKEN, "Bearer scope-fixture"));
+        if (claim != null) expected.put("swt-secret", claim);
+        assertEquals(expected, forwarded.getHeaders());
+        assertTrue(forwarded.getMultiValueHeaders().isEmpty());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"swt-client", "swt-secret"})
     void partialSwtConfigChecksDefaultHeadersBeforeVerification(String name) {
         cache(SecurityConfig.CONFIG_NAME, new HashMap<>(config.getJsonMapConfig("swt-partial")));
