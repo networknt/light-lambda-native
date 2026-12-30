@@ -41,7 +41,7 @@ Check each protected prefix in `unified-security.yml`. Register its authenticati
 - Client-sent headers named by `security.passThroughClaims` are removed before authentication, including on anonymous, Basic and API key requests. Check any downstream dependencies on client-supplied values before upgrading.
 - **Startup fails if an enabled policy sets `hmacProfile`**, because HMAC isn't supported here. Previously, the setting was ignored and requests were accepted without the signature.
 
-The standalone JWT and SWT handlers also remove those headers on skipped requests, and no longer skip verification for a path with a dot segment. See [#230](https://github.com/networknt/light-lambda-native/issues/230).
+The standalone JWT and SWT handlers also remove those headers on skipped requests. They now reject dot segments with HTTP 400 (`ERR10099`) before checking `skipPathPrefixes` or verifying tokens. See [#230](https://github.com/networknt/light-lambda-native/issues/230) and [#246](https://github.com/networknt/light-lambda-native/issues/246).
 
 ### Upgrade warning for duplicate routes
 

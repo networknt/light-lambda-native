@@ -31,7 +31,6 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     static final String INVALID_AUTHORIZATION_HEADER = "ERR12003";
     static final String HANDLER_UNAVAILABLE = "ERR10101";
     static final String MISSING_PATH_PREFIX_AUTH = "ERR10078";
-    static final String AMBIGUOUS_REQUEST_PATH = "ERR10099";
     private final UnifiedSecurityConfig config;
     private final Map<String, String> claimHeaders;
 
@@ -69,9 +68,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         // The router forwards the original path, so a backend could resolve a dot segment to a path with a different policy.
         if (RequestPaths.hasDotSegment(path)) {
             LOG.error("Rejected a request path with a dot segment");
-            // Spell out the status because an older light-4j status.yml doesn't define this code.
-            return new Status(400, AMBIGUOUS_REQUEST_PATH, "AMBIGUOUS_REQUEST_PATH",
-                    "The request path must not contain dot segments.");
+            return RequestPaths.ambiguousPathStatus();
         }
         if (config.getAnonymousPrefixes() != null && config.getAnonymousPrefixes().stream()
                 .anyMatch(prefix -> RequestPaths.matchesSegments(path, prefix))) {

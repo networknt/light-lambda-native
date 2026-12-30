@@ -55,6 +55,7 @@ class UnifiedSecurityGapsTest {
     private final Map<String, LambdaHandler> handlers = Handler.getHandlers();
     private final Map<String, LambdaHandler> saved = new HashMap<>(handlers);
     private APIGatewayProxyRequestEvent forwarded;
+    private int verificationCalls;
 
     @BeforeEach
     void configure() {
@@ -80,6 +81,7 @@ class UnifiedSecurityGapsTest {
             @Override
             public JwtClaims verifyJwt(String token, boolean ignoreExpiry, boolean isToken, String prefix,
                                        String path, List<String> services) {
+                verificationCalls++;
                 var claims = new JwtClaims();
                 claims.setIssuer("verified");
                 return claims;
@@ -89,6 +91,7 @@ class UnifiedSecurityGapsTest {
             @Override
             public Result<TokenInfo> verifySwt(String token, String path, List<String> services,
                                                String clientId, String clientSecret) {
+                verificationCalls++;
                 var info = new TokenInfo();
                 info.setIss("verified");
                 return Success.of(info);
@@ -117,9 +120,10 @@ class UnifiedSecurityGapsTest {
         return new APIGatewayProxyRequestEvent().withPath(path).withHttpMethod("GET").withHeaders(headers);
     }
 
-    private APIGatewayProxyResponseEvent run(APIGatewayProxyRequestEvent request, LambdaHandler backend) {
+    private APIGatewayProxyResponseEvent run(APIGatewayProxyRequestEvent request, LambdaHandler security,
+                                             LambdaHandler backend) {
         var chain = new Chain();
-        chain.addChainable(new UnifiedSecurityMiddleware(POLICY));
+        chain.addChainable(security);
         chain.addChainable(backend);
         chain.setFinalized(true);
         var exchange = new LightLambdaExchange(new LambdaContext("gaps"), chain);
@@ -129,7 +133,11 @@ class UnifiedSecurityGapsTest {
     }
 
     private APIGatewayProxyResponseEvent run(APIGatewayProxyRequestEvent request) {
-        return run(request, new LambdaHandler() {
+        return run(request, new UnifiedSecurityMiddleware(POLICY));
+    }
+
+    private APIGatewayProxyResponseEvent run(APIGatewayProxyRequestEvent request, LambdaHandler security) {
+        return run(request, security, new LambdaHandler() {
             public boolean isEnabled() { return true; }
 
             public Status execute(LightLambdaExchange exchange) {
@@ -166,7 +174,7 @@ class UnifiedSecurityGapsTest {
             for (String path : List.of("/health", "/health/../jwt")) {
                 var request = request(path);
                 request.getHeaders().put("service_id", "fixture");
-                var response = run(request, new LambdaRouterMiddleware() {
+                var response = run(request, new UnifiedSecurityMiddleware(POLICY), new LambdaRouterMiddleware() {
                     @Override
                     protected String resolveHost(String serviceId) {
                         return "http://127.0.0.1:" + server.getAddress().getPort();
@@ -240,6 +248,28 @@ class UnifiedSecurityGapsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"jwt", "swt"})
+    void standaloneTokenHandlersRejectDotSegmentsBeforeVerification(String alias) {
+        for (String suffix : List.of("/./admin", "/..", "/%2e%2E/admin", "/..;a=b/admin")) {
+            String path = "/" + alias + suffix;
+            var response = run(request(path), handlers.get(alias));
+            assertEquals(400, response.getStatusCode(), path);
+            assertTrue(response.getBody().contains("ERR10099"), response.getBody());
+            assertEquals(0, verificationCalls, path);
+            assertNull(forwarded, path);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"jwt", "swt"})
+    void standaloneTokenHandlersVerifyDottedNames(String alias) {
+        var response = run(request("/" + alias + "/.well-known/file.txt"), handlers.get(alias));
+        assertEquals(200, response.getStatusCode());
+        assertEquals(1, verificationCalls);
+        assertEquals("verified", forwarded.getHeaders().get("X-Issuer"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"jwt", "swt"})
     void standaloneTokenHandlersProtectEarlyExits(String alias) {
         Map<String, Object> settings = new HashMap<>(SecurityConfig.load().getMappedConfig());
         settings.put("skipPathPrefixes", List.of("/health"));
@@ -248,11 +278,18 @@ class UnifiedSecurityGapsTest {
         cache(SecurityConfig.CONFIG_NAME, settings);
         registerTokenHandlers(SecurityConfig.load());
 
-        var skipped = standalone("/health", null);
-        assertEquals(200, handlers.get(alias).execute(skipped).getStatusCode());
-        assertNull(skipped.getRequest().getHeaders().get("x-issuer"));
+        for (String path : List.of("/health", "/health/.well-known/file.txt")) {
+            var skipped = standalone(path, null);
+            assertEquals(200, handlers.get(alias).execute(skipped).getStatusCode(), path);
+            assertNull(skipped.getRequest().getHeaders().get("x-issuer"));
+        }
 
-        assertEquals(401, handlers.get(alias).execute(standalone("/health/../admin", null)).getStatusCode());
+        var rejected = standalone("/health/../admin", null);
+        var status = handlers.get(alias).execute(rejected);
+        assertEquals(400, status.getStatusCode());
+        assertEquals("ERR10099", status.getCode());
+        assertNull(rejected.getRequest().getHeaders().get("x-issuer"));
+        assertEquals(0, verificationCalls);
 
         var withoutSpec = standalone("/" + alias, request("/" + alias).getHeaders().get("Authorization"));
         withoutSpec.addAttachment(AUDIT_ATTACHMENT_KEY, new HashMap<>(Map.of(
