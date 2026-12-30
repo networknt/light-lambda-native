@@ -13,6 +13,7 @@ import com.networknt.openapi.OpenApiHelper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetSocketAddress;
@@ -23,6 +24,7 @@ import com.networknt.aws.lambda.handler.middleware.header.HeaderMaps;
 import com.networknt.aws.lambda.handler.middleware.header.ResponseHeaderMiddleware;
 import com.sun.net.httpserver.Headers;
 import org.junit.jupiter.api.Test;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -136,6 +138,75 @@ class RepeatedHeadersTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"query,true", "query,false", "header,true", "header,false"})
+    void checksCompleteCollectionsBeforeDispatch(String location, boolean routed) throws Exception {
+        var previous = OpenApiMiddleware.helper;
+        var calls = new AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", http -> {
+            try (http) {
+                calls.incrementAndGet();
+                http.sendResponseHeaders(204, -1);
+            }
+        });
+        server.start();
+        try {
+            var chain = new Chain();
+            chain.addChainable(new OpenApiMiddleware());
+            OpenApiMiddleware.helper = new OpenApiHelper("""
+                    {"openapi":"3.1.0","info":{"title":"collections","version":"1"},
+                     "components":{"schemas":{"Ids":{"type":"array","minItems":3,"maxItems":3,
+                         "items":{"type":"integer"}}}},
+                     "paths":{"/v1/pets":{"parameters":[
+                     {"name":"Tag","in":"%s","required":true,"schema":{"$ref":"#/components/schemas/Ids"}}],
+                     "get":{"operationId":"pets","responses":{"204":{"description":"ok"}}}}}}
+                    """.formatted(location));
+            chain.addChainable(new ValidatorMiddleware());
+            if (routed) chain.addChainable(router(server));
+            else chain.addChainable(new MiddlewareHandler() {
+                @Override
+                public boolean isEnabled() { return true; }
+
+                @Override
+                public com.networknt.status.Status execute(LightLambdaExchange exchange) {
+                    calls.incrementAndGet();
+                    return successMiddlewareStatus();
+                }
+            });
+            chain.setFinalized(true);
+            var valid = List.of("1", "2", "3");
+            for (var values : List.of(valid, List.of("bad", "2", "3"), List.of("1", "bad", "3"),
+                    List.of("1", "2", "bad"), List.of("1", "2"), List.of("1", "2", "3", "4"))) {
+                calls.set(0);
+                var headers = new HashMap<String, String>();
+                if (routed) headers.put(HeaderKey.SERVICE_ID, "fixture");
+                var event = new APIGatewayProxyRequestEvent().withHttpMethod("GET").withPath("/v1/pets")
+                        .withHeaders(headers);
+                if ("header".equals(location)) {
+                    headers.put("Tag", String.join(", ", values));
+                    event.setMultiValueHeaders(Map.of("tAG", values));
+                } else {
+                    event.setQueryStringParameters(Map.of("Tag", values.getLast()));
+                    event.setMultiValueQueryStringParameters(Map.of("Tag", values));
+                }
+                var exchange = new LightLambdaExchange(new LambdaContext("collections"), chain);
+                exchange.setInitialRequest(event);
+                exchange.executeChain();
+                if (valid.equals(values)) {
+                    assertFalse(exchange.hasFailedState());
+                    assertEquals(1, calls.get());
+                } else {
+                    assertEquals(0, calls.get(), values.toString());
+                    assertEquals(400, exchange.getFinalizedResponse(false).getStatusCode(), values.toString());
+                }
+            }
+        } finally {
+            OpenApiMiddleware.helper = previous;
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void validatesAndEncodesBeforeDispatch(boolean routed) throws Exception {
         var previous = OpenApiMiddleware.helper;
@@ -178,7 +249,8 @@ class RepeatedHeadersTest {
                 }
             });
             chain.setFinalized(true);
-            for (String invalid : List.of("X-PATH", "X-Mode", "last", "queryFirst", "queryLast", "none")) {
+            for (String invalid : List.of("X-PATH", "X-Mode", "middle", "last", "single",
+                    "queryFirst", "queryMiddle", "queryLast", "none")) {
                 var single = new HashMap<>(Map.of("X-Path", "ok", "X-Mode", "ok", "X-Name", "O'Brien"));
                 if (routed) single.put(HeaderKey.SERVICE_ID, "fixture");
                 var multi = new HashMap<String, List<String>>();
@@ -186,12 +258,15 @@ class RepeatedHeadersTest {
                 multi.put("X-Mode", List.of("ok", "ok"));
                 multi.put("x-name", List.of("a'b", "O'Brien"));
                 if (invalid.equals("last")) multi.put("X-Mode", List.of("ok", "bad"));
+                else if (invalid.equals("middle")) multi.put("X-Mode", List.of("ok", "bad", "ok"));
+                else if (invalid.equals("single")) single.put("X-Mode", "bad");
                 else if (invalid.startsWith("X-")) multi.put(invalid, List.of("bad", "ok"));
                 else single.remove("X-Path");
                 var event = new APIGatewayProxyRequestEvent().withHttpMethod("GET").withPath("/v1/pets")
                         .withHeaders(single).withMultiValueHeaders(multi)
                         .withMultiValueQueryStringParameters(Map.of("mode", List.of("ok", "ok"), "filter",
                                 List.of(invalid.equals("queryFirst") ? "bad" : "ok",
+                                        invalid.equals("queryMiddle") ? "bad" : "ok",
                                         invalid.equals("queryLast") ? "bad" : "ok")));
                 var exchange = new LightLambdaExchange(new LambdaContext("dispatch"), chain);
                 exchange.setInitialRequest(event);
