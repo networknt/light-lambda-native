@@ -45,6 +45,22 @@ class MaskedBodiesTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"12345678901234", "12.34", "false", "{\"secret\":\"fixture\"}"})
+    void omitsBodyWithUnsupportedElementInMatchedArray(String value) {
+        var log = audit("application/json", "{\"password\":\"fixture-secret\",\"private\":[\"abc\"," + value + "]}", true);
+        for (String key : List.of("requestBody", "responseBody")) assertEquals("[body omitted]", log.get(key));
+    }
+
+    @Test
+    void masksSupportedArrayElements() {
+        var log = audit("application/json", "{\"password\":\"fixture-secret\",\"private\":[\"abc\",12]}", true);
+        for (String key : List.of("requestBody", "responseBody")) {
+            var body = JsonMapper.string2Map((String) log.get(key));
+            assertEquals(List.of("***", "**"), body.get("private"));
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"", "application/x-www-form-urlencoded", "application/jsonp", "textual/foo",
             "application/xml-extra", "application/octet-stream", "application/json"})
     void omitsUnsupportedOrMalformedContent(String type) {
