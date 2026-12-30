@@ -64,7 +64,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     public Status execute(LightLambdaExchange exchange) {
         String path = exchange.getRequest().getPath();
         // These headers belong to verified claims, even when the selected policy needs no token.
-        ClaimHeaders.clear(exchange.getRequest(), securityConfig.getPassThroughClaims());
+        ClaimHeaders.clearExceptSwtCredentials(exchange.getRequest(), securityConfig);
         // The router forwards the original path, so a backend could resolve a dot segment to a path with a different policy.
         if (RequestPaths.hasDotSegment(path)) {
             LOG.error("Rejected a request path with a dot segment");
@@ -78,12 +78,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         if (config.getPathPrefixAuths() != null) {
             for (UnifiedPathPrefixAuth policy : config.getPathPrefixAuths()) {
                 if (path.startsWith(policy.getPrefix())) {
-                    Status status = authenticate(exchange, path, policy);
-                    // Other authentication schemes can also receive SWT client credentials.
-                    if (status.getStatusCode() < 400) {
-                        SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
-                    }
-                    return status;
+                    return authenticate(exchange, path, policy);
                 }
             }
         }
@@ -94,7 +89,10 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         // Authorization schemes take precedence when a prefix also configures an API key.
         if (!policy.isBasic() && !policy.isJwt() && !policy.isSwt()) {
             if (policy.isApikey()) {
-                return invoke(API_KEY, ApiKeyMiddleware.class, handler -> handler.handleRequiredApiKey(exchange, path));
+                Status status = invoke(API_KEY, ApiKeyMiddleware.class,
+                        handler -> handler.handleRequiredApiKey(exchange, path));
+                SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
+                return status;
             }
             return new Status(MISSING_PATH_PREFIX_AUTH, path);
         }
@@ -118,11 +116,14 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         AuthorizationScheme scheme = AuthorizationScheme.parse(authorization);
         if (AuthorizationScheme.hasCredentials(authorization, scheme)) {
             if (scheme == AuthorizationScheme.BASIC && policy.isBasic()) {
+                SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
                 return invoke(BASIC, BasicAuthMiddleware.class,
                         handler -> handler.handleBasicAuth(exchange, path, authorization));
             }
             if (scheme == AuthorizationScheme.BEARER) {
                 if (policy.isJwt() && (!policy.isSwt() || StringUtils.isJwtToken(authorization))) {
+                    // A verified claim can use the same header name as an incoming SWT credential.
+                    SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
                     return invoke(JWT, JwtVerifyMiddleware.class,
                             handler -> handler.handleJwt(exchange, policy.getPrefix(), path, policy.getJwkServiceIds()));
                 }

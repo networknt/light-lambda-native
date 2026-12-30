@@ -43,7 +43,7 @@ Check each protected prefix in `unified-security.yml`. Register its authenticati
 
 The standalone JWT and SWT handlers also remove those headers on skipped requests. They now reject dot segments with HTTP 400 (`ERR10099`) before checking `skipPathPrefixes` or verifying tokens. See [#230](https://github.com/networknt/light-lambda-native/issues/230) and [#246](https://github.com/networknt/light-lambda-native/issues/246).
 
-Standalone SWT and unified security now remove the client ID and secret headers named by `security.swtClientIdHeader` and `security.swtClientSecretHeader` (defaults `swt-client` and `swt-secret`) before forwarding requests. This includes skipped paths, anonymous paths and requests authenticated by another unified security policy. If a downstream gateway needs these credentials, configure it to supply its own before upgrading. See [#245](https://github.com/networknt/light-lambda-native/issues/245).
+Standalone SWT and unified security now remove the client ID and secret headers named by `security.swtClientIdHeader` and `security.swtClientSecretHeader` (defaults `swt-client` and `swt-secret`) before forwarding requests. This includes skipped paths, anonymous paths and requests authenticated by another unified security policy. A verified claim mapped to one of these header names still reaches the backend. If a downstream gateway needs these credentials, configure it to supply its own before upgrading. See [#245](https://github.com/networknt/light-lambda-native/issues/245).
 
 ### Upgrade warning for duplicate routes
 
