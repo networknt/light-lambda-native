@@ -26,7 +26,7 @@ public interface LambdaHandler {
     boolean isEnabled();
 
     default Status disabledMiddlewareStatus() {
-        return new Status(409, DISABLED_LAMBDA_HANDLER_RETURN, "Middleware handler is disabled", "CONFLICT", "ERROR");
+        return new Status(DISABLED_LAMBDA_HANDLER_RETURN);
     }
 
     default Status successMiddlewareStatus() {
