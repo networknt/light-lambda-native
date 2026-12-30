@@ -1,11 +1,38 @@
 package com.networknt.aws.lambda.handler.middleware.security;
 
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
+import com.networknt.security.SecurityConfig;
 import com.networknt.status.Status;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /** A security handler reads one value. Only that same value may reach dispatch. */
 final class SecurityHeaders {
     private SecurityHeaders() {}
+
+    static void clearSwtCredentials(APIGatewayProxyRequestEvent request, SecurityConfig config) {
+        String client = config.getSwtClientIdHeader();
+        String secret = config.getSwtClientSecretHeader();
+        // A partial security.yml can omit the defaults supplied by the bundled configuration.
+        if (client == null || client.isBlank()) client = "swt-client";
+        if (secret == null || secret.isBlank()) secret = "swt-secret";
+        request.setHeaders(withoutCredentials(request.getHeaders(), client, secret));
+        request.setMultiValueHeaders(withoutCredentials(request.getMultiValueHeaders(), client, secret));
+    }
+
+    // API Gateway maps can be immutable. Copy only when a credential is present.
+    private static <T> Map<String, T> withoutCredentials(Map<String, T> headers, String client, String secret) {
+        if (headers == null) return null;
+        Map<String, T> result = headers;
+        for (String name : headers.keySet()) {
+            if (client.equalsIgnoreCase(name) || secret.equalsIgnoreCase(name)) {
+                if (result == headers) result = new HashMap<>(headers);
+                result.remove(name);
+            }
+        }
+        return result;
+    }
 
     static Status check(APIGatewayProxyRequestEvent request, String... names) {
         for (String name : names) {

@@ -32,7 +32,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     static final String HANDLER_UNAVAILABLE = "ERR10101";
     static final String MISSING_PATH_PREFIX_AUTH = "ERR10078";
     private final UnifiedSecurityConfig config;
-    private final Map<String, String> claimHeaders;
+    private final SecurityConfig securityConfig;
 
     public UnifiedSecurityMiddleware() {
         this(UnifiedSecurityConfig.load());
@@ -45,7 +45,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     private UnifiedSecurityMiddleware(UnifiedSecurityConfig config) {
         rejectHmacProfiles(config);
         this.config = config;
-        this.claimHeaders = SecurityConfig.load().getPassThroughClaims();
+        this.securityConfig = SecurityConfig.load();
         LOG.info("UnifiedSecurityMiddleware is constructed");
     }
 
@@ -64,7 +64,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     public Status execute(LightLambdaExchange exchange) {
         String path = exchange.getRequest().getPath();
         // These headers belong to verified claims, even when the selected policy needs no token.
-        ClaimHeaders.clear(exchange.getRequest(), claimHeaders);
+        ClaimHeaders.clearExceptSwtCredentials(exchange.getRequest(), securityConfig);
         // The router forwards the original path, so a backend could resolve a dot segment to a path with a different policy.
         if (RequestPaths.hasDotSegment(path)) {
             LOG.error("Rejected a request path with a dot segment");
@@ -72,6 +72,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         }
         if (config.getAnonymousPrefixes() != null && config.getAnonymousPrefixes().stream()
                 .anyMatch(prefix -> RequestPaths.matchesSegments(path, prefix))) {
+            SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
             return successMiddlewareStatus();
         }
         if (config.getPathPrefixAuths() != null) {
@@ -88,7 +89,10 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         // Authorization schemes take precedence when a prefix also configures an API key.
         if (!policy.isBasic() && !policy.isJwt() && !policy.isSwt()) {
             if (policy.isApikey()) {
-                return invoke(API_KEY, ApiKeyMiddleware.class, handler -> handler.handleRequiredApiKey(exchange, path));
+                Status status = invoke(API_KEY, ApiKeyMiddleware.class,
+                        handler -> handler.handleRequiredApiKey(exchange, path));
+                SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
+                return status;
             }
             return new Status(MISSING_PATH_PREFIX_AUTH, path);
         }
@@ -112,11 +116,14 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         AuthorizationScheme scheme = AuthorizationScheme.parse(authorization);
         if (AuthorizationScheme.hasCredentials(authorization, scheme)) {
             if (scheme == AuthorizationScheme.BASIC && policy.isBasic()) {
+                SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
                 return invoke(BASIC, BasicAuthMiddleware.class,
                         handler -> handler.handleBasicAuth(exchange, path, authorization));
             }
             if (scheme == AuthorizationScheme.BEARER) {
                 if (policy.isJwt() && (!policy.isSwt() || StringUtils.isJwtToken(authorization))) {
+                    // A verified claim can use the same header name as an incoming SWT credential.
+                    SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
                     return invoke(JWT, JwtVerifyMiddleware.class,
                             handler -> handler.handleJwt(exchange, policy.getPrefix(), path, policy.getJwkServiceIds()));
                 }

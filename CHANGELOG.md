@@ -38,10 +38,19 @@ Check each protected prefix in `unified-security.yml`. Register its authenticati
 - Request paths that contain a `.` or `..` segment are rejected with HTTP 400 (`ERR10099`), including encoded forms and segments with path parameters. Previously, such a path could match one rule here and reach a path with a different rule on the backend. Names that only contain dots, such as `/.well-known` and `/file.txt`, are not affected.
 - Anonymous prefixes now match whole path segments. `/health` allows `/health` and `/health/live`, but `/healthcare` needs its own rule. Empty entries no longer make every path anonymous. A trailing slash still matches descendants, and `/` still permits every path.
 - Each path that requires an API key through unified security needs a matching entry in `apikey.yml`. The standalone API key handler still skips unconfigured paths.
-- Client-sent headers named by `security.passThroughClaims` are removed before authentication, including on anonymous, Basic and API key requests. Check any downstream dependencies on client-supplied values before upgrading.
+- Only verified claims reach the backend in headers named by `security.passThroughClaims`. The middleware removes client-supplied values before authentication, except when SWT needs the same header for its client ID or secret. In that case it keeps the credential through primary and optional scope-token verification, then removes it before writing claims. If the claim is missing, the header stays absent.
 - **Startup fails if an enabled policy sets `hmacProfile`**, because HMAC isn't supported here. Previously, the setting was ignored and requests were accepted without the signature.
 
-The standalone JWT and SWT handlers also remove those headers on skipped requests. They now reject dot segments with HTTP 400 (`ERR10099`) before checking `skipPathPrefixes` or verifying tokens. See [#230](https://github.com/networknt/light-lambda-native/issues/230) and [#246](https://github.com/networknt/light-lambda-native/issues/246).
+The standalone JWT and SWT handlers also remove client-supplied claim headers on skipped requests. They now reject dot segments with HTTP 400 (`ERR10099`) before checking `skipPathPrefixes` or verifying tokens. See [#230](https://github.com/networknt/light-lambda-native/issues/230) and [#246](https://github.com/networknt/light-lambda-native/issues/246).
+
+Standalone SWT and unified security strip incoming credentials named by `security.swtClientIdHeader` and `security.swtClientSecretHeader` before forwarding requests. This includes skipped and anonymous paths and requests authenticated with other schemes. Configure downstream gateways that relied on these credentials to supply their own. See [#245](https://github.com/networknt/light-lambda-native/issues/245).
+
+If you supply a partial `security.yml` and use SWT verification, set both header names explicitly. Omitting either setting can cause HTTP 500 during verification. The bundled defaults are shown below.
+
+```yaml
+swtClientIdHeader: swt-client
+swtClientSecretHeader: swt-secret
+```
 
 ### Upgrade warning for duplicate routes
 
