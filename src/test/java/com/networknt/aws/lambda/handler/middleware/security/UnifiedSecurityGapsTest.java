@@ -343,24 +343,106 @@ class UnifiedSecurityGapsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void standaloneSwtRemovesDefaultCredentialsOnSkippedPaths(boolean explicitNames) {
-        var settings = new HashMap<>(SecurityConfig.load().getMappedConfig());
-        settings.put("skipPathPrefixes", List.of("/health"));
+    @CsvSource(nullValues = "omitted", textBlock = """
+            # unified, scope, configured ID, configured secret, request ID, request secret
+              false,   false, omitted,       omitted,           SWT-Client, SWT-Secret
+              true,    false, omitted,       omitted,           SWT-Client, SWT-Secret
+              false,   true,  omitted,       omitted,           SWT-Client, SWT-Secret
+              true,    true,  omitted,       omitted,           SWT-Client, SWT-Secret
+              false,   true,  X-Id,          omitted,           X-Id,       SWT-Secret
+              true,    false, X-Id,          omitted,           X-Id,       SWT-Secret
+              false,   false, omitted,       X-Secret,          SWT-Client, X-Secret
+              true,    true,  omitted,       X-Secret,          SWT-Client, X-Secret
+              false,   true,  '  ',          '',                SWT-Client, SWT-Secret
+              true,    true,  '',            '  ',              SWT-Client, SWT-Secret
+              false,   false, X-Id,          '  ',              X-Id,       SWT-Secret
+              true,    false, '  ',          X-Secret,          SWT-Client, X-Secret
+            """)
+    void partialSwtConfigVerifiesBeforeReplacingCredentials(boolean unified, boolean scopeToken,
+            String configuredId, String configuredSecret, String idHeader, String secretHeader) {
+        var settings = new HashMap<>(config.getJsonMapConfig("swt-partial"));
+        if (configuredId != null) settings.put("swtClientIdHeader", configuredId);
+        if (configuredSecret != null) settings.put("swtClientSecretHeader", configuredSecret);
+        if (scopeToken) {
+            settings.put("enableVerifyScope", true);
+            settings.put("passThroughClaims", Map.of("clientId", "swt-client"));
+            verifiedClientId = "verified-id";
+        }
+        cache(SecurityConfig.CONFIG_NAME, settings);
+        registerTokenHandlers(SecurityConfig.load());
+
+        var request = request("/swt");
+        request.getHeaders().putAll(Map.of(idHeader, "client", secretHeader, "secret"));
+        request.setMultiValueHeaders(Map.of(idHeader, List.of("client"), secretHeader, List.of("secret")));
+        if (scopeToken) {
+            operation = new OpenApiOperation(new ApiNormalisedPath("/swt", ""), stub(Path.class), "get", stub(Operation.class));
+            request.getHeaders().put(HeaderKey.SCOPE_TOKEN, "Bearer scope-fixture");
+        }
+
+        var security = unified ? new UnifiedSecurityMiddleware(POLICY) : handlers.get("swt");
+        assertEquals(200, run(request, security).getStatusCode());
+        assertSwtCalls(scopeToken);
+        assertEquals(verifiedClientId, forwarded.getHeaders().get("swt-client"));
+        assertFalse(forwarded.getHeaders().containsKey(idHeader));
+        assertFalse(forwarded.getHeaders().containsKey(secretHeader));
+        assertTrue(forwarded.getMultiValueHeaders().isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,verified-id", "false,", "true,verified-id", "true,"})
+    void partialSwtConfigReplacesSecretOnlyWithVerifiedClaim(boolean unified, String claim) {
+        var settings = new HashMap<>(config.getJsonMapConfig("swt-partial"));
+        settings.put("swtClientIdHeader", "X-Client-Id");
+        settings.put("enableVerifyScope", true);
+        settings.put("passThroughClaims", Map.of("clientId", "swt-secret"));
+        verifiedClientId = claim;
+        cache(SecurityConfig.CONFIG_NAME, settings);
+        registerTokenHandlers(SecurityConfig.load());
+
+        var request = request("/swt");
+        request.getHeaders().putAll(Map.of("x-CLIENT-id", "client", "Swt-SECRET", "secret",
+                HeaderKey.SCOPE_TOKEN, "Bearer scope-fixture"));
+        request.setMultiValueHeaders(Map.of("X-Client-ID", List.of("client"), "SWT-secret", List.of("secret")));
+        operation = new OpenApiOperation(new ApiNormalisedPath("/swt", ""), stub(Path.class), "get", stub(Operation.class));
+
+        var security = unified ? new UnifiedSecurityMiddleware(POLICY) : handlers.get("swt");
+        assertEquals(200, run(request, security).getStatusCode());
+        assertSwtCalls(true);
+        var expected = new HashMap<>(Map.of("Authorization", "Bearer opaque-fixture",
+                HeaderKey.SCOPE_TOKEN, "Bearer scope-fixture"));
+        if (claim != null) expected.put("swt-secret", claim);
+        assertEquals(expected, forwarded.getHeaders());
+        assertTrue(forwarded.getMultiValueHeaders().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"swt-client", "swt-secret"})
+    void partialSwtConfigChecksDefaultHeadersBeforeVerification(String name) {
+        cache(SecurityConfig.CONFIG_NAME, new HashMap<>(config.getJsonMapConfig("swt-partial")));
+        registerTokenHandlers(SecurityConfig.load());
+        var request = request("/swt");
+        request.getHeaders().put(name, "client");
+        request.setMultiValueHeaders(Map.of(name, List.of("different")));
+        assertEquals(400, run(request).getStatusCode());
+        assertTrue(swtCalls.isEmpty());
+        assertNull(forwarded);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,true", "false,false", "true,false"})
+    void skippedPathsRemoveDefaultSwtCredentials(boolean unified, boolean explicitNames) {
+        var settings = new HashMap<>(config.getJsonMapConfig("swt-partial"));
         if (explicitNames) {
             settings.put("swtClientIdHeader", "swt-client");
             settings.put("swtClientSecretHeader", "swt-secret");
-        } else {
-            settings.remove("swtClientIdHeader");
-            settings.remove("swtClientSecretHeader");
         }
-        settings.remove("passThroughClaims");
         cache(SecurityConfig.CONFIG_NAME, settings);
         registerTokenHandlers(SecurityConfig.load());
         var request = request("/health")
                 .withHeaders(Map.of("SWT-client", "client", "swt-SECRET", "secret", "SWT-Secret", "another", "Other", "keep"))
                 .withMultiValueHeaders(Map.of("Swt-Secret", List.of("secret", "another"), "SWT-CLIENT", List.of("client")));
-        assertEquals(200, run(request, handlers.get("swt")).getStatusCode());
+        var security = unified ? new UnifiedSecurityMiddleware(POLICY) : handlers.get("swt");
+        assertEquals(200, run(request, security).getStatusCode());
         assertTrue(swtCalls.isEmpty());
         assertEquals(Map.of("Other", "keep"), forwarded.getHeaders());
         assertTrue(forwarded.getMultiValueHeaders().isEmpty());
@@ -385,15 +467,17 @@ class UnifiedSecurityGapsTest {
             request.getHeaders().put(HeaderKey.SCOPE_TOKEN, "Bearer scope-fixture");
         }
         assertEquals(200, run(request, security).getStatusCode());
-        if (path.equals("/swt")) {
-            var primary = new SwtCall("opaque-fixture", "client", "secret");
-            var secondary = new SwtCall("Bearer scope-fixture", "client", "secret");
-            assertEquals(scopeToken ? List.of(primary, secondary) : List.of(primary), swtCalls);
-        }
+        if (path.equals("/swt")) assertSwtCalls(scopeToken);
         assertEquals("verified-id", forwarded.getHeaders().get("X-Client-Id"));
         assertNull(forwarded.getHeaders().get("x-CLIENT-id"));
         assertNull(forwarded.getHeaders().get("X-CLIENT-SECRET"));
         assertEquals(Map.of("Other", List.of("a", "b")), forwarded.getMultiValueHeaders());
+    }
+
+    private void assertSwtCalls(boolean scopeToken) {
+        var primary = new SwtCall("opaque-fixture", "client", "secret");
+        var secondary = new SwtCall("Bearer scope-fixture", "client", "secret");
+        assertEquals(scopeToken ? List.of(primary, secondary) : List.of(primary), swtCalls);
     }
 
     @ParameterizedTest
