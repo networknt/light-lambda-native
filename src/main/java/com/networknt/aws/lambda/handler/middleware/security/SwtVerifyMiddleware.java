@@ -75,6 +75,7 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
             return RequestPaths.ambiguousPathStatus();
         }
         if (config.getSkipPathPrefixes() != null && config.getSkipPathPrefixes().stream().anyMatch(reqPath::startsWith)) {
+            SecurityHeaders.clearSwtCredentials(exchange.getRequest(), config);
             LOG.trace("Skip request path base on skipPathPrefixes for " + reqPath);
             LOG.debug("SwtVerifyMiddleware.execute ends.");
             return successMiddlewareStatus();
@@ -179,6 +180,8 @@ public class SwtVerifyMiddleware implements MiddlewareHandler {
     }
 
     private void applyClaims(LightLambdaExchange exchange, TokenInfo tokenInfo) {
+        // The optional scope token uses the same credentials as the primary token.
+        SecurityHeaders.clearSwtCredentials(exchange.getRequest(), config);
         ClaimHeaders.apply(exchange.getRequest(), config.getPassThroughClaims(), key -> {
             try {
                 Field field = tokenInfo.getClass().getDeclaredField(key);

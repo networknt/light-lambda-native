@@ -8,6 +8,7 @@ import com.networknt.aws.lambda.handler.Handler;
 import com.networknt.aws.lambda.handler.LambdaHandler;
 import com.networknt.aws.lambda.handler.chain.Chain;
 import com.networknt.aws.lambda.handler.middleware.router.LambdaRouterMiddleware;
+import com.networknt.aws.lambda.utility.HeaderKey;
 import com.networknt.client.oauth.TokenInfo;
 import com.networknt.config.Config;
 import com.networknt.config.ConfigException;
@@ -36,6 +37,7 @@ import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -56,6 +58,10 @@ class UnifiedSecurityGapsTest {
     private final Map<String, LambdaHandler> saved = new HashMap<>(handlers);
     private APIGatewayProxyRequestEvent forwarded;
     private int verificationCalls;
+    private OpenApiOperation operation;
+    private final List<SwtCall> swtCalls = new ArrayList<>();
+
+    private record SwtCall(String token, String clientId, String clientSecret) {}
 
     @BeforeEach
     void configure() {
@@ -92,6 +98,7 @@ class UnifiedSecurityGapsTest {
             public Result<TokenInfo> verifySwt(String token, String path, List<String> services,
                                                String clientId, String clientSecret) {
                 verificationCalls++;
+                swtCalls.add(new SwtCall(token, clientId, clientSecret));
                 var info = new TokenInfo();
                 info.setIss("verified");
                 return Success.of(info);
@@ -128,6 +135,9 @@ class UnifiedSecurityGapsTest {
         chain.setFinalized(true);
         var exchange = new LightLambdaExchange(new LambdaContext("gaps"), chain);
         exchange.setInitialRequest(request);
+        if (operation != null) {
+            exchange.addAttachment(AUDIT_ATTACHMENT_KEY, new HashMap<>(Map.of(Constants.OPENAPI_OPERATION_STRING, operation)));
+        }
         exchange.executeChain();
         return exchange.getFinalizedResponse(false);
     }
@@ -244,6 +254,83 @@ class UnifiedSecurityGapsTest {
         assertNull(forwarded.getHeaders().get("x-identity"));
         assertEquals("keep", forwarded.getHeaders().get("Other"));
         assertEquals(Map.of("Other", List.of("a", "b")), forwarded.getMultiValueHeaders());
+    }
+
+    private static APIGatewayProxyRequestEvent withSwtCredentials(String path) {
+        var request = request(path);
+        request.getHeaders().putAll(Map.of("x-CLIENT-id", "client", "X-CLIENT-SECRET", "secret", "Other", "keep"));
+        request.setMultiValueHeaders(Map.of("X-Client-ID", List.of("client"), "x-client-secret", List.of("secret"),
+                "Other", List.of("a", "b")));
+        return request;
+    }
+
+    private void assertSwtCredentialsRemoved() {
+        assertNotNull(forwarded);
+        assertTrue(forwarded.getHeaders().keySet().stream().noneMatch(name ->
+                name.equalsIgnoreCase("X-Client-Id") || name.equalsIgnoreCase("X-Client-Secret")));
+        assertEquals("keep", forwarded.getHeaders().get("Other"));
+        assertEquals(Map.of("Other", List.of("a", "b")), forwarded.getMultiValueHeaders());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/health", "/basic", "/apikey", "/jwt", "/swt"})
+    void unifiedSecurityRemovesSwtCredentialsOnEveryPolicy(String path) {
+        assertEquals(200, run(withSwtCredentials(path)).getStatusCode());
+        if (path.equals("/swt")) {
+            assertEquals(List.of(new SwtCall("opaque-fixture", "client", "secret")), swtCalls);
+        } else {
+            assertTrue(swtCalls.isEmpty());
+        }
+        assertSwtCredentialsRemoved();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"primary", "scope", "missing-spec"})
+    void standaloneSwtRemovesCredentialsAfterVerification(String scenario) {
+        var settings = new HashMap<>(SecurityConfig.load().getMappedConfig());
+        settings.put("enableVerifyScope", true);
+        settings.put("skipVerifyScopeWithoutSpec", true);
+        cache(SecurityConfig.CONFIG_NAME, settings);
+        registerTokenHandlers(SecurityConfig.load());
+
+        var request = withSwtCredentials("/swt");
+        operation = scenario.equals("missing-spec") ? operationWithoutSpec("/swt")
+                : new OpenApiOperation(new ApiNormalisedPath("/swt", ""), stub(Path.class), "get", stub(Operation.class));
+        var expected = new ArrayList<SwtCall>();
+        expected.add(new SwtCall("opaque-fixture", "client", "secret"));
+        if (scenario.equals("scope")) {
+            request.getHeaders().put(HeaderKey.SCOPE_TOKEN, "Bearer scope-fixture");
+            expected.add(new SwtCall("Bearer scope-fixture", "client", "secret"));
+        }
+
+        assertEquals(200, run(request, handlers.get("swt")).getStatusCode());
+        assertEquals(expected, swtCalls);
+        assertEquals("verified", forwarded.getHeaders().get("X-Issuer"));
+        assertSwtCredentialsRemoved();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void standaloneSwtRemovesDefaultCredentialsOnSkippedPaths(boolean explicitNames) {
+        var settings = new HashMap<>(SecurityConfig.load().getMappedConfig());
+        settings.put("skipPathPrefixes", List.of("/health"));
+        if (explicitNames) {
+            settings.put("swtClientIdHeader", "swt-client");
+            settings.put("swtClientSecretHeader", "swt-secret");
+        } else {
+            settings.remove("swtClientIdHeader");
+            settings.remove("swtClientSecretHeader");
+        }
+        settings.remove("passThroughClaims");
+        cache(SecurityConfig.CONFIG_NAME, settings);
+        registerTokenHandlers(SecurityConfig.load());
+        var request = request("/health")
+                .withHeaders(Map.of("SWT-client", "client", "swt-SECRET", "secret", "SWT-Secret", "another", "Other", "keep"))
+                .withMultiValueHeaders(Map.of("Swt-Secret", List.of("secret", "another"), "SWT-CLIENT", List.of("client")));
+        assertEquals(200, run(request, handlers.get("swt")).getStatusCode());
+        assertTrue(swtCalls.isEmpty());
+        assertEquals(Map.of("Other", "keep"), forwarded.getHeaders());
+        assertTrue(forwarded.getMultiValueHeaders().isEmpty());
     }
 
     @ParameterizedTest

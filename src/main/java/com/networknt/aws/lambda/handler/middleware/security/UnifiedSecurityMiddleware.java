@@ -32,7 +32,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     static final String HANDLER_UNAVAILABLE = "ERR10101";
     static final String MISSING_PATH_PREFIX_AUTH = "ERR10078";
     private final UnifiedSecurityConfig config;
-    private final Map<String, String> claimHeaders;
+    private final SecurityConfig securityConfig;
 
     public UnifiedSecurityMiddleware() {
         this(UnifiedSecurityConfig.load());
@@ -45,7 +45,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     private UnifiedSecurityMiddleware(UnifiedSecurityConfig config) {
         rejectHmacProfiles(config);
         this.config = config;
-        this.claimHeaders = SecurityConfig.load().getPassThroughClaims();
+        this.securityConfig = SecurityConfig.load();
         LOG.info("UnifiedSecurityMiddleware is constructed");
     }
 
@@ -64,7 +64,7 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
     public Status execute(LightLambdaExchange exchange) {
         String path = exchange.getRequest().getPath();
         // These headers belong to verified claims, even when the selected policy needs no token.
-        ClaimHeaders.clear(exchange.getRequest(), claimHeaders);
+        ClaimHeaders.clear(exchange.getRequest(), securityConfig.getPassThroughClaims());
         // The router forwards the original path, so a backend could resolve a dot segment to a path with a different policy.
         if (RequestPaths.hasDotSegment(path)) {
             LOG.error("Rejected a request path with a dot segment");
@@ -72,12 +72,18 @@ public class UnifiedSecurityMiddleware implements MiddlewareHandler {
         }
         if (config.getAnonymousPrefixes() != null && config.getAnonymousPrefixes().stream()
                 .anyMatch(prefix -> RequestPaths.matchesSegments(path, prefix))) {
+            SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
             return successMiddlewareStatus();
         }
         if (config.getPathPrefixAuths() != null) {
             for (UnifiedPathPrefixAuth policy : config.getPathPrefixAuths()) {
                 if (path.startsWith(policy.getPrefix())) {
-                    return authenticate(exchange, path, policy);
+                    Status status = authenticate(exchange, path, policy);
+                    // Other authentication schemes can also receive SWT client credentials.
+                    if (status.getStatusCode() < 400) {
+                        SecurityHeaders.clearSwtCredentials(exchange.getRequest(), securityConfig);
+                    }
+                    return status;
                 }
             }
         }

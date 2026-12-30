@@ -43,6 +43,8 @@ Check each protected prefix in `unified-security.yml`. Register its authenticati
 
 The standalone JWT and SWT handlers also remove those headers on skipped requests. They now reject dot segments with HTTP 400 (`ERR10099`) before checking `skipPathPrefixes` or verifying tokens. See [#230](https://github.com/networknt/light-lambda-native/issues/230) and [#246](https://github.com/networknt/light-lambda-native/issues/246).
 
+Standalone SWT and unified security now remove the client ID and secret headers named by `security.swtClientIdHeader` and `security.swtClientSecretHeader` (defaults `swt-client` and `swt-secret`) before forwarding requests. This includes skipped paths, anonymous paths and requests authenticated by another unified security policy. If a downstream gateway needs these credentials, configure it to supply its own before upgrading. See [#245](https://github.com/networknt/light-lambda-native/issues/245).
+
 ### Upgrade warning for duplicate routes
 
 Check `handler.yml` and sourced endpoints before upgrading. HTTP methods now match regardless of case, so a route configured with `GET` can take over requests that previously used the default chain. If the same path appears under both `GET` and `get`, **startup fails when the later path lacks a leading slash**. When the later path starts with `/`, startup logs a warning and keeps the first chain. Consolidate duplicates and keep all required handlers in the surviving chain. See [#201](https://github.com/networknt/light-lambda-native/issues/201).
