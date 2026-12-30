@@ -18,10 +18,12 @@ import java.net.InetSocketAddress;
 import java.util.HashMap;
 import com.networknt.config.JsonMapper;
 import com.networknt.utility.Constants;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -165,6 +167,43 @@ class ResponseBodyAuditTest {
             logger.detachAppender(events);
             events.stop();
             logger.setLevel(level);
+            config.clearConfigCache("audit");
+            if (previous != null) config.putInConfigCache("audit", previous);
+        }
+    }
+
+    @Test
+    void auditFailurePreservesResponseAndRunsRemainingListeners() {
+        var config = Config.getInstance();
+        var previous = config.getJsonMapConfig("audit");
+        try {
+            config.clearConfigCache("audit");
+            config.putInConfigCache("audit", Map.of("enabled", true, "statusCode", true,
+                    "headers", List.of(), "audit", List.of("responseBody"), "responseBodyMaxSize", 100));
+            var chain = new Chain();
+            chain.addChainable(new AuditMiddleware());
+            chain.setFinalized(true);
+            var exchange = new LightLambdaExchange(new LambdaContext("audit"), chain);
+            exchange.setInitialRequest(new APIGatewayProxyRequestEvent().withPath("/test").withHttpMethod("GET"));
+            var calls = new ArrayList<String>();
+            var response = new APIGatewayProxyResponseEvent() {
+                @Override
+                public Map<String, String> getHeaders() {
+                    calls.add("audit");
+                    throw new IllegalStateException("Cannot read headers");
+                }
+            }.withStatusCode(200).withBody("ok");
+            exchange.setDirectResponse(response);
+            // Completion runs in reverse registration order.
+            exchange.addResponseCompleteListener(e -> calls.add("first"));
+            exchange.addResponseCompleteListener(e -> calls.add("second"));
+            exchange.executeChain();
+
+            assertSame(response, exchange.getFinalizedResponse(false));
+            assertEquals(List.of("audit", "second", "first"), calls);
+            assertEquals("ok", response.getBody());
+            assertEquals(200, response.getStatusCode());
+        } finally {
             config.clearConfigCache("audit");
             if (previous != null) config.putInConfigCache("audit", previous);
         }

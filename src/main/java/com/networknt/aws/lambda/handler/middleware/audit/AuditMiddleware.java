@@ -100,34 +100,11 @@ public class AuditMiddleware implements MiddlewareHandler {
         }
         if(config.isStatusCode() || config.isResponseTime()) {
             exchange.addResponseCompleteListener(finalExchange -> {
-                if (config.isStatusCode()) {
-                    auditMap.put(STATUS_CODE, finalExchange.getStatusCode());
-                }
-                if (config.isResponseTime()) {
-                    auditMap.put(RESPONSE_TIME, System.currentTimeMillis() - start);
-                }
-
-                Map<String, Object> auditInfo1 = (Map<String, Object>)exchange.getAttachment(AUDIT_ATTACHMENT_KEY);
-
-                if (auditInfo1 != null && config.getAuditList() != null) {
-                    for (String name : config.getAuditList()) {
-                        if (config.isMask() && isBodyField(name)) continue;
-                        Object object = auditInfo1.get(name);
-                        if(object != null) {
-                            auditMap.put(name, object);
-                        }
-                    }
-                }
-                // audit the response body.
-                if(config.getAuditList() != null && config.getAuditList().contains(RESPONSE_BODY_KEY)) {
-                    auditResponseBody(exchange, auditMap);
-                }
-
-                if (config.isAuditOnError()) {
-                    if (finalExchange.getStatusCode() >= 400)
-                        logAuditMsg(JsonMapper.toJson(auditMap));
-                } else {
-                    logAuditMsg(JsonMapper.toJson(auditMap));
+                try {
+                    auditCompletedResponse(finalExchange, auditMap, start);
+                } catch (RuntimeException e) {
+                    // Exception messages may contain response data.
+                    LOG.warn("Response audit failed ({})", e.getClass().getName());
                 }
             });
         } else {
@@ -135,6 +112,38 @@ public class AuditMiddleware implements MiddlewareHandler {
         }
         if(LOG.isDebugEnabled()) LOG.debug("AuditMiddleware.execute ends.");
         return successMiddlewareStatus();
+    }
+
+    private void auditCompletedResponse(LightLambdaExchange exchange, Map<String, Object> auditMap, long start) {
+        if (config.isStatusCode()) {
+            auditMap.put(STATUS_CODE, exchange.getStatusCode());
+        }
+        if (config.isResponseTime()) {
+            auditMap.put(RESPONSE_TIME, System.currentTimeMillis() - start);
+        }
+
+        Map<String, Object> auditInfo = (Map<String, Object>)exchange.getAttachment(AUDIT_ATTACHMENT_KEY);
+
+        if (auditInfo != null && config.getAuditList() != null) {
+            for (String name : config.getAuditList()) {
+                if (config.isMask() && isBodyField(name)) continue;
+                Object object = auditInfo.get(name);
+                if (object != null) {
+                    auditMap.put(name, object);
+                }
+            }
+        }
+        // audit the response body.
+        if (config.getAuditList() != null && config.getAuditList().contains(RESPONSE_BODY_KEY)) {
+            auditResponseBody(exchange, auditMap);
+        }
+
+        if (config.isAuditOnError()) {
+            if (exchange.getStatusCode() >= 400)
+                logAuditMsg(JsonMapper.toJson(auditMap));
+        } else {
+            logAuditMsg(JsonMapper.toJson(auditMap));
+        }
     }
 
     private void logAuditMsg(String auditMsg) {
