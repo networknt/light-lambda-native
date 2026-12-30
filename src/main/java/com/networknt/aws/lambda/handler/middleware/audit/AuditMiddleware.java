@@ -220,14 +220,20 @@ public class AuditMiddleware implements MiddlewareHandler {
         audit.put(key, body.substring(0, Math.min(body.length(), limit)));
     }
 
+    private static boolean isMaskableScalar(Object value) {
+        return value == null || value instanceof String || value instanceof Integer;
+    }
+
     private static String maskedBody(String body, String key, String type) {
         try {
             if ("application/json".equals(type) || (type.contains("/") && type.endsWith("+json"))) {
-                // The published Mask can silently leave an unsupported match unchanged
-                // after masking a different field. Guard its actual JSONPath matches.
+                // Keep the same omission policy with Mask versions that silently skip unsupported values.
                 var config = Configuration.defaultConfiguration().addEvaluationListeners(match -> {
                     var value = match.result();
-                    if (value != null && !(value instanceof String || value instanceof Integer || value instanceof List<?>)) {
+                    boolean supported = value instanceof List<?> values
+                            ? values.stream().allMatch(AuditMiddleware::isMaskableScalar)
+                            : isMaskableScalar(value);
+                    if (!supported) {
                         throw new IllegalArgumentException("Unsupported JSON mask target");
                     }
                     return EvaluationListener.EvaluationContinuation.CONTINUE;
