@@ -31,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Proxy;
@@ -58,6 +59,7 @@ class UnifiedSecurityGapsTest {
     private final Map<String, LambdaHandler> saved = new HashMap<>(handlers);
     private APIGatewayProxyRequestEvent forwarded;
     private int verificationCalls;
+    private String verifiedClientId;
     private OpenApiOperation operation;
     private final List<SwtCall> swtCalls = new ArrayList<>();
 
@@ -90,6 +92,7 @@ class UnifiedSecurityGapsTest {
                 verificationCalls++;
                 var claims = new JwtClaims();
                 claims.setIssuer("verified");
+                if (verifiedClientId != null) claims.setClaim("clientId", verifiedClientId);
                 return claims;
             }
         }));
@@ -101,6 +104,7 @@ class UnifiedSecurityGapsTest {
                 swtCalls.add(new SwtCall(token, clientId, clientSecret));
                 var info = new TokenInfo();
                 info.setIss("verified");
+                info.setClientId(verifiedClientId);
                 return Success.of(info);
             }
         }));
@@ -331,6 +335,45 @@ class UnifiedSecurityGapsTest {
         assertTrue(swtCalls.isEmpty());
         assertEquals(Map.of("Other", "keep"), forwarded.getHeaders());
         assertTrue(forwarded.getMultiValueHeaders().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/jwt", "/swt"})
+    void unifiedSecurityPreservesVerifiedClaimWithSwtHeaderName(String path) {
+        mapClientIdToSwtHeader("verified-id");
+        assertEquals(200, run(request(path)).getStatusCode());
+        assertEquals("verified-id", forwarded.getHeaders().get("X-Client-Id"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/jwt,true", "/swt,true", "/swt,false"})
+    void verifiedClaimReplacesIncomingSwtCredentials(String path, boolean unified) {
+        mapClientIdToSwtHeader("verified-id");
+        var security = unified ? new UnifiedSecurityMiddleware(POLICY) : handlers.get("swt");
+        assertEquals(200, run(withSwtCredentials(path), security).getStatusCode());
+        if (path.equals("/swt")) {
+            assertEquals(List.of(new SwtCall("opaque-fixture", "client", "secret")), swtCalls);
+        }
+        assertEquals("verified-id", forwarded.getHeaders().get("X-Client-Id"));
+        assertNull(forwarded.getHeaders().get("x-CLIENT-id"));
+        assertNull(forwarded.getHeaders().get("X-CLIENT-SECRET"));
+        assertEquals(Map.of("Other", List.of("a", "b")), forwarded.getMultiValueHeaders());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/jwt", "/swt"})
+    void missingClaimDoesNotExposeIncomingSwtCredentials(String path) {
+        mapClientIdToSwtHeader(null);
+        assertEquals(200, run(withSwtCredentials(path)).getStatusCode());
+        assertSwtCredentialsRemoved();
+    }
+
+    private void mapClientIdToSwtHeader(String clientId) {
+        verifiedClientId = clientId;
+        var settings = new HashMap<>(SecurityConfig.load().getMappedConfig());
+        settings.put("passThroughClaims", Map.of("clientId", "X-Client-Id"));
+        cache(SecurityConfig.CONFIG_NAME, settings);
+        registerTokenHandlers(SecurityConfig.load());
     }
 
     @ParameterizedTest
