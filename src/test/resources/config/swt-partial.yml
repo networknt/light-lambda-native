@@ -1,0 +1,8 @@
+enableVerifySwt: true
+enableVerifyScope: false
+bootstrapFromKeyService: false
+skipPathPrefixes:
+  - /health
+jwt:
+  clockSkewInSeconds: 60
+  keyResolver: JsonWebKeySet
